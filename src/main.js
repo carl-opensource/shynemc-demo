@@ -182,7 +182,7 @@ const scenes = {
 /* ---------- layout ---------- */
 const live = [];
 function layout() {
-  S = innerWidth < 820 ? 2 : innerWidth > 1700 ? 4 : 3;
+  S = innerWidth < 1100 ? 2 : innerWidth > 1700 ? 4 : 3;
   live.length = 0; const unit = T * S;
   $$('[data-scene]').forEach(el => { el.style.height = ''; el.style.height = Math.ceil(el.offsetHeight / unit) * unit + 'px'; });
   $$('[data-scene]').forEach(el => {
