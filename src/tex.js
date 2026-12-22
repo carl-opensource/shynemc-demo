@@ -10,7 +10,7 @@ export function rng(seed) {
   };
 }
 
-export const T = 16, COLS = 8;
+export const T = 16, COLS = 16, VAR = 4;
 const painters = {};
 const def = (name, fn) => { painters[name] = fn; };
 const pick = (r, pal) => pal[Math.floor(r() * pal.length)];
@@ -123,24 +123,36 @@ def('fGold', flower('#ffc52e')); def('fPink', flower('#ff86cb'));
 def('crystal', (s) => { [[7, 2, 14], [4, 6, 9], [11, 5, 10], [2, 10, 5], [13, 11, 4]].forEach(([x, y, h]) => { for (let j = 0; j < h; j++) { s(x, y + j, '#eedfff', .8); s(x + 1, y + j, '#a867ff', .7); if (j > 1) s(x - 1, y + j, '#8b3dff', .6); } }); });
 def('water', (s, r) => { speck(['#3f8cf0', '#4b98f7', '#3781e4'])(s, r); clumps(s, r, ['#76b6ff'], 6, 5); });
 
-export const TILE = {}; Object.keys(painters).forEach((n, i) => TILE[n] = i);
-export let atlasCanvas;
+/* Natural materials: clustered noise mapped to a colour ramp. These replace the simple versions above. */
+const noise = (r, n) => { const L = Array.from({ length: n * n }, r); return (x, y) => { const u = x / T * n, v = y / T * n, i = u | 0, j = v | 0, f = u - i, h = v - j, q = (a, b) => L[(a % n) + (b % n) * n]; return (q(i, j) * (1 - f) + q(i + 1, j) * f) * (1 - h) + (q(i, j + 1) * (1 - f) + q(i + 1, j + 1) * f) * h; }; };
+// pal runs dark to light
+const rampTex = (pal, grain = .22) => (set, r) => { const n1 = noise(r, 4), n2 = noise(r, 8); for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) { const v = n1(x, y) * .55 + n2(x, y) * .45 + (r() - .5) * grain; set(x, y, pal[Math.max(0, Math.min(pal.length - 1, Math.floor((v - .22) / .56 * pal.length)))]); } };
+const cracks = (s, r, c, hi, n = 2) => { for (let i = 0; i < n; i++) { let x = r() * T | 0, y = r() * T | 0; for (let k = 0; k < 6; k++) { s(x, y, c); if (y < 15) s(x, y + 1, hi); x += r() < .7 ? 1 : 0; y += r() < .45 ? 1 : 0; } } };
+def('dirt', (s, r) => { rampTex(['#4a2f24', '#5c3b2a', '#6e4833', '#80563c', '#91664a'])(s, r); for (let i = 0; i < 2; i++) { const x = r() * 14 | 0, y = r() * 14 | 0; s(x, y, '#a88468'); s(x + 1, y, '#957055'); s(x, y + 1, '#4a2f24'); s(x + 1, y + 1, '#4a2f24'); } });
+def('grassTop', rampTex(['#3f8f3a', '#4fa342', '#61b64c', '#78c95a', '#93db6c']));
+def('vTop', rampTex(['#6c39b0', '#7f49c8', '#935cdd', '#a873ef', '#c294ff']));
+def('vDirt', rampTex(['#2c1d42', '#382650', '#46315f', '#553d70', '#664c82']));
+def('vStone', (s, r) => { rampTex(['#352d56', '#443a68', '#544a7a', '#655a8d', '#786da1'], .1)(s, r); cracks(s, r, '#2b2448', '#8a80b3'); });
+def('stone', (s, r) => { rampTex(['#514d63', '#625e75', '#747087', '#868298', '#9995aa'], .1)(s, r); cracks(s, r, '#45415a', '#aca8bc'); });
+def('gravel', rampTex(['#8a6e48', '#a08258', '#b69769', '#caad7d', '#dcc294']));
+def('path', rampTex(['#9d8bbd', '#b3a2d0', '#c7b8e0', '#d9cdee', '#ebe2fa']));
+def('sand', rampTex(['#c9ae72', '#d9c088', '#e7d29d', '#f1e0b3', '#f9eecb'], .12));
+def('obsidian', (s, r) => { rampTex(['#0e0819', '#170e28', '#221639', '#30204f', '#46307a'], .08)(s, r); cracks(s, r, '#5d3fa0', '#0e0819', 1); });
+def('black', (s, r) => { rampTex(['#1f1823', '#2a222f', '#362c3c', '#43384a', '#54475c'], .1)(s, r); cracks(s, r, '#1a141e', '#655670'); });
+def('quartz', (s, r) => { rampTex(['#d3c8e6', '#ded5ee', '#e9e2f5', '#f3eefb', '#fdfaff'], .04)(s, r); for (let i = 0; i < T; i++) { s(i, 15, '#a99bc6'); s(15, i, '#bbaed6'); s(i, 0, '#ffffff'); } });
+def('cobble', (s, r) => { const pts = Array.from({ length: 8 }, () => [r() * T, r() * T, r()]); for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) { let a = 99, b = 99, k = 0, py = 0; for (const [px, qy, t] of pts) for (const ox of [-T, 0, T]) for (const oy of [-T, 0, T]) { const d = Math.hypot(x - px - ox, y - qy - oy); if (d < a) { b = a; a = d; k = t; py = y - qy - oy; } else if (d < b) b = d; } s(x, y, b - a < 1.1 ? '#3f3b51' : py < -1.2 ? '#aaa6ba' : py > 1.6 ? '#66627a' : k > .5 ? '#8f8b9f' : '#7e7a90'); } });
 
+export const TILE = {}; Object.keys(painters).forEach((n, i) => TILE[n] = i * VAR);
+export let atlasCanvas;
 export function buildAtlas() {
-  const S = T * COLS, mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
-  const a = mk(), e = mk(), ac = a.getContext('2d', { willReadFrequently: true }), ec = e.getContext('2d');
-  ec.fillStyle = '#000'; ec.fillRect(0, 0, S, S);
-  for (const [name, i] of Object.entries(TILE)) {
-    const ox = (i % COLS) * T, oy = Math.floor(i / COLS) * T;
-    painters[name]((x, y, c, em = 0) => {
-      if (x < 0 || y < 0 || x > 15 || y > 15) return;
-      ac.fillStyle = c; ac.fillRect(ox + x, oy + y, 1, 1);
-      ec.globalAlpha = 1; ec.fillStyle = '#000'; ec.fillRect(ox + x, oy + y, 1, 1);
-      if (em) { ec.globalAlpha = em; ec.fillStyle = c; ec.fillRect(ox + x, oy + y, 1, 1); }
-    }, rng(i * 977 + 13));
+  const names = Object.keys(TILE), a = document.createElement('canvas');
+  a.width = T * COLS; a.height = T * Math.ceil(names.length * VAR / COLS);
+  const g = a.getContext('2d');
+  for (const n of names) for (let v = 0; v < VAR; v++) {
+    const i = TILE[n] + v, ox = (i % COLS) * T, oy = Math.floor(i / COLS) * T;
+    painters[n]((x, y, c) => { if (x < 0 || y < 0 || x > 15 || y > 15) return; g.fillStyle = c; g.fillRect(ox + x, oy + y, 1, 1); }, rng(i * 977 + 13));
   }
-  atlasCanvas = a;
-  return a;
+  return atlasCanvas = a;
 }
 
 // Isometric block icon for the hotbar, drawn from the same textures as the world.
