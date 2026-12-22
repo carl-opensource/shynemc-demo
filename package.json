@@ -1,0 +1,17 @@
+{
+  "name": "shynemc-demo",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@fontsource-variable/rubik": "^5.3.1",
+    "@fontsource/jersey-10": "^5.3.1",
+    "esbuild": "^0.28.2"
+  }
+}
