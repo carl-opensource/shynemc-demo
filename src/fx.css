@@ -1,0 +1,33 @@
+.fx-layer{position:fixed;left:0;top:0;pointer-events:none;image-rendering:pixelated}
+/* experience bar over the hotbar; hotbar labels move above it */
+.xp{position:absolute;left:0;right:0;bottom:calc(100% + 9px);height:10px;pointer-events:none}
+.xp canvas,.hotbar .xp canvas{width:auto;height:10px;margin:auto;transform:none}
+.xp b{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);font:400 1.5rem/1 "Jersey 10",sans-serif;white-space:nowrap;color:#8dff3d;text-shadow:2px 0 #0a1408,-2px 0 #0a1408,0 2px #0a1408,0 -2px #0a1408}
+.hotbar a span{bottom:calc(100% + 46px)}
+/* server status */
+.status{position:relative;font-size:1rem;line-height:1.35;text-align:left}
+.status[data-status]:not([data-status-big]){position:fixed;z-index:6;top:14px;right:16px}
+#toast{top:74px}
+.status [hidden]{display:none!important}
+.st-chip{--c:4px;display:flex;align-items:center;gap:11px;min-height:46px;padding:0 17px 0 15px;border:0;cursor:pointer;color:var(--milk);font:500 1rem/1 "Rubik Variable",sans-serif;background:linear-gradient(#3b2470,#3b2470) 0 0/100% 3px no-repeat,linear-gradient(#0a0320,#0a0320) 0 100%/100% 3px no-repeat,linear-gradient(#5a35a0,#5a35a0) 0 0/3px 100% no-repeat,linear-gradient(#0a0320,#0a0320) 100% 0/3px 100% no-repeat,#22104f;clip-path:polygon(0 var(--c),var(--c) var(--c),var(--c) 0,calc(100% - var(--c)) 0,calc(100% - var(--c)) var(--c),100% var(--c),100% calc(100% - var(--c)),calc(100% - var(--c)) calc(100% - var(--c)),calc(100% - var(--c)) 100%,var(--c) 100%,var(--c) calc(100% - var(--c)),0 calc(100% - var(--c)))}
+.st-chip:hover{background-color:#28145a}.st-chip:focus-visible{outline:0;background-color:#6f2bd9}
+.st-addr{font-weight:750}.st-text{white-space:pre;color:var(--lilac);font-variant-numeric:tabular-nums}.st-text strong{color:#fff;font-weight:700;}
+.st-dot{position:relative;flex:none;width:12px;height:12px;background:#9489ad;box-shadow:inset 2px 2px 0 rgba(255,255,255,.4),inset -2px -2px 0 rgba(0,0,0,.25),0 0 0 3px #0a0320}
+[data-state=online] .st-dot{background:#43d675}[data-state=offline] .st-dot{background:#f0455a}
+[data-state=online] .st-dot::after{content:"";position:absolute;inset:-1px;border:2px solid #43d675;animation:st-ring 2.4s steps(8) infinite}
+@keyframes st-ring{0%{inset:-1px;opacity:.9}55%,100%{inset:-9px;opacity:0}}
+[data-state=checking] .st-dot{animation:st-blink 1s steps(2) infinite}@keyframes st-blink{to{opacity:.2}}
+.st-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.st-panel{position:absolute;z-index:1;top:calc(100% + 10px);right:0;width:min(320px,calc(100vw - 24px));padding:20px;color:var(--milk);background:#1a0c3d;border:4px solid #0a0320;box-shadow:inset 3px 3px 0 #4b3387,inset -3px -3px 0 #10062a}
+[data-status-big] .st-panel{right:auto;left:0}
+.st-head{display:flex;justify-content:space-between;align-items:end}.st-head b{font:400 1.75rem/1 "Jersey 10",sans-serif}
+.st-ping{display:flex;align-items:end;gap:2px}.st-ping i{width:4px;background:#43d675;box-shadow:inset -1px 0 0 #1f7d42}.st-ping i:nth-child(1){height:5px}.st-ping i:nth-child(2){height:9px}.st-ping i:nth-child(3){height:13px}.st-ping i:nth-child(4){height:17px}.st-ping i:nth-child(5){height:21px}
+.status .st-panel p{margin:10px 0 0;font-size:.9375rem;max-width:none}.status .st-panel .st-motd{white-space:pre-line;color:#fff;font-weight:600}
+.st-meter{height:14px;margin-top:14px;padding:3px;background:#0a0320}.st-fill{height:100%;background:repeating-linear-gradient(90deg,transparent 0 12px,rgba(10,30,14,.45) 12px 14px),linear-gradient(#a4f58a 0 3px,#43b84f 3px)}
+.status .st-panel .st-checked{color:var(--lilac)}
+.st-names{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:12px 0 0}.st-names li{padding:3px 8px;font-size:.875rem;background:#33206b}
+.st-graph{margin:14px 0 0}.st-graph canvas{width:252px;height:68px}.st-graph figcaption{margin-top:6px;font-size:.875rem;color:var(--lilac)}
+.st-panel .btn{width:100%;margin-top:16px}
+@media(max-width:1099px){#spawn .in{padding-top:80px}.status[data-status]:not([data-status-big]){top:10px;right:10px}.st-chip{min-height:44px;padding:0 14px}}
+@media(max-width:599px){.status[data-status]:not([data-status-big]) .st-addr{display:none}}
+@media(prefers-reduced-motion:reduce){.st-dot,.st-dot::after{animation:none!important}}
