@@ -1,34 +1,28 @@
 // Questionnaire renderer, shared by the public site and the live preview in /admin. User text always goes through textContent.
-import { icon } from './icons.js';
+import { icon } from './icons.js'; import { checkValue } from './check.js';
 export const h = (tag, props = {}, ...kids) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) { if (v == null || v === false) continue; if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'text') e.textContent = v; else e.setAttribute(k, v === true ? '' : v); }
   e.append(...kids.flat().filter(k => k != null && k !== false)); return e;
 };
-const TESTS = {
-  number: [v => /^-?\d+([.,]\d+)?$/.test(v), 'Scrivi solo un numero.'],
-  email: [v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v), 'Scrivi un’email completa, per esempio nome@esempio.it.'],
-  discord: [v => /^@?(?!.*\.\.)[a-z0-9._]{2,32}(#\d{4})?$/i.test(v), 'Scrivi il nome utente Discord, non il nome visualizzato: lettere, numeri, punti e trattini bassi.'],
-  mc: [v => /^\.?[a-z0-9_ ]{3,16}$/i.test(v), 'Scrivi il nome come appare in gioco: da 3 a 16 lettere, numeri o trattini bassi.'],
-  url: [v => { try { return /^https?:$/.test(new URL(v).protocol) && v.includes('.'); } catch { return false; } }, 'Incolla un link completo, che inizia con https://'],
-};
+const GOOD = { url: v => 'Link valido: ' + new URL(v).hostname.replace(/^www\./, ''), email: () => 'Email valida', discord: () => 'Nome Discord valido', mc: () => 'Nome Minecraft valido' };
 let serial = 0;
 
 // Small popup under a field: opens upwards when there is no room, closes on outside click, Escape or focus leaving.
 function popup(wrap, box, onToggle) {
   const out = e => { if (!wrap.contains(e.target)) set(false); };
   function set(on) {
-    if (box.hidden === !on) return; box.hidden = !on; wrap.classList.toggle('open', on); document[on ? 'addEventListener' : 'removeEventListener']('pointerdown', out, true);
+    if (box.hidden === !on) return; box.hidden = !on; wrap.classList.toggle('dropped', on); document[on ? 'addEventListener' : 'removeEventListener']('pointerdown', out, true);
     if (on) { box.classList.remove('up'); const b = box.getBoundingClientRect(), f = wrap.getBoundingClientRect(); box.classList.toggle('up', b.bottom > innerHeight - 8 && f.top - b.height > 90); }
     onToggle?.(on);
   }
   box.hidden = true; wrap.addEventListener('focusout', e => { if (e.relatedTarget && !wrap.contains(e.relatedTarget)) set(false); }); return set;
 }
 // Select-only combobox. items: [{ text, dim }]; pick(index) runs on choice.
-function dropdown(props, items, index, pick) {
-  const id = props.id, text = h('span'), btn = h('button', { ...props, type: 'button', class: 'dd', role: 'combobox', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-controls': id + '-x' }, text), list = h('ul', { class: 'ddl', role: 'listbox', id: id + '-x', 'aria-labelledby': id + '-l' }), wrap = h('div', { class: 'sel' }, btn, list);
+export function dropdown(props, items, index, pick) {
+  const id = props.id, text = h('span'), btn = h('button', { ...props, type: 'button', class: 'dd', role: 'combobox', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-controls': id + '-x' }, text), list = h('ul', { class: 'ddl', role: 'listbox', id: id + '-x', 'aria-labelledby': props['aria-label'] ? null : id + '-l', 'aria-label': props['aria-label'] }), wrap = h('div', { class: 'sel' }, btn, list);
   let cur = index, at = Math.max(0, index), typed = '', tt;
-  const opts = items.map((o, i) => { const li = h('li', { role: 'option', id: `${id}-x${i}` }, h('span', { text: o.text })); li.addEventListener('pointerdown', e => e.preventDefault()); li.addEventListener('pointermove', () => move(i, false)); li.addEventListener('click', () => choose(i)); return li; }); list.append(...opts);
+  const opts = items.map((o, i) => { const li = h('li', { role: 'option', id: `${id}-x${i}` }, h('span', { text: o.text })); li.addEventListener('pointerdown', e => e.preventDefault()); li.addEventListener('pointermove', () => move(i, false)); li.addEventListener('click', e => { e.preventDefault(); choose(i); }); return li; }); list.append(...opts);
   const paint = () => { text.textContent = cur < 0 ? 'Scegli' : items[cur].text; btn.classList.toggle('empty', cur < 0); opts.forEach((o, i) => o.setAttribute('aria-selected', i === cur)); };
   const move = (i, scroll = true) => { at = Math.max(0, Math.min(items.length - 1, i)); opts.forEach((o, k) => o.classList.toggle('at', k === at)); btn.setAttribute('aria-activedescendant', opts[at].id); if (scroll) { const o = opts[at]; if (o.offsetTop < list.scrollTop) list.scrollTop = o.offsetTop; else if (o.offsetTop + o.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = o.offsetTop + o.offsetHeight - list.clientHeight; } };
   const set = popup(wrap, list, on => { btn.setAttribute('aria-expanded', on); if (on) move(Math.max(0, cur)); else btn.removeAttribute('aria-activedescendant'); });
@@ -71,13 +65,7 @@ export function renderForm(root, role, { preview = false, answers = {}, reqs = [
   function problem(q) {
     const v = value(q), s = st[q.id];
     if (s.o && !s.t.trim()) return 'Hai scelto Altro: scrivi la tua risposta.';
-    if (!v.length) return q.req ? ({ single: 'Scegli una risposta.', multi: 'Scegli almeno una risposta.', drop: 'Scegli una voce dal menu.', scale: 'Scegli un valore sulla scala.', date: 'Scegli una data.' }[q.type] || 'Rispondi a questa domanda per continuare.') : '';
-    if (q.type === 'multi' && q.max && v.length > q.max) return `Puoi scegliere al massimo ${q.max} risposte.`;
-    if (q.type === 'short' && TESTS[q.check]) { const [ok, msg] = TESTS[q.check]; if (!ok(v)) return msg; }
-    if (q.type === 'short' && q.check === 'number') { const n = +v.replace(',', '.'); if (q.min && n < q.min) return `Il valore minimo è ${q.min}.`; if (q.limit && n > q.limit) return `Il valore massimo è ${q.limit}.`; return ''; }
-    if ((q.type === 'short' || q.type === 'long') && q.min && v.length < q.min) return `Aggiungi qualche dettaglio: servono almeno ${q.min} caratteri, ora sono ${v.length}.`;
-    if ((q.type === 'short' || q.type === 'long') && q.limit && v.length > q.limit) return `Il testo è troppo lungo: il limite è di ${q.limit} caratteri.`;
-    return '';
+    return checkValue(q, v);
   }
   const show = (q, msg) => { const e = errs[q.id]; e.textContent = msg; e.hidden = !msg; boxes[q.id].classList.toggle('bad', !!msg); boxes[q.id].querySelectorAll('input,textarea,.dd').forEach(i => msg ? i.setAttribute('aria-invalid', 'true') : i.removeAttribute('aria-invalid')); };
   const bar = h('div', { class: 'fxp', role: 'progressbar', 'aria-label': 'Risposte date', 'aria-valuemin': 0, 'aria-valuemax': ask.length }, h('i')), lvl = h('b', { class: 'lvl' });
@@ -89,7 +77,11 @@ export function renderForm(root, role, { preview = false, answers = {}, reqs = [
     if (q.type === 'short' || q.type === 'long') {
       const cap = q.check !== 'number' && q.limit, count = q.check !== 'number' && (cap || q.min) ? h('small', { class: 'count' }) : null, tick = () => { if (count) count.textContent = cap ? `${s.v.length} / ${q.limit}` : `${s.v.length} caratteri`; };
       const f = q.type === 'long' ? h('textarea', { ...base, rows: 5 }) : h('input', { ...base, type: q.check === 'email' ? 'email' : q.check === 'url' ? 'url' : 'text', inputmode: q.check === 'number' ? 'decimal' : null, autocomplete: q.check === 'email' ? 'email' : 'off', autocapitalize: q.check === 'none' ? null : 'none', spellcheck: q.check === 'none' ? null : 'false' });
-      f.value = s.v; f.addEventListener('input', () => { s.v = f.value; tick(); changed(q); }); f.addEventListener('change', () => { if (filled(q)) show(q, problem(q)); }); tick(); return [f, count];
+      const good = q.type === 'short' && GOOD[q.check] ? h('p', { class: 'good', hidden: true }) : null; let wait;
+      // Format checks answer while typing: a valid value at once, a wrong one after a short pause.
+      const judge = () => { if (!good) return; const v = value(q), m = v && problem(q); good.hidden = !v || !!m; if (!good.hidden) good.textContent = GOOD[q.check](v); if (boxes[q.id] && (!v || !m)) show(q, ''); };
+      f.value = s.v; f.addEventListener('input', () => { s.v = f.value; tick(); changed(q); judge(); clearTimeout(wait); if (good && f.value.trim()) wait = setTimeout(() => { if (f.isConnected && filled(q)) show(q, problem(q)); }, 700); });
+      f.addEventListener('change', () => { if (q.check === 'url' && /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(f.value.trim())) { s.v = f.value = 'https://' + f.value.trim(); changed(q); judge(); } if (filled(q)) show(q, problem(q)); }); tick(); judge(); return [f, count, good];
     }
     if (q.type === 'date') { const f = h('input', { ...base, type: 'date' }); f.value = s.v; f.addEventListener('input', () => { s.v = f.value; changed(q); }); return [calendar(f)]; }
     const otherBox = h('input', { type: 'text', class: 'oth', 'aria-label': 'Altro: scrivi la tua risposta', placeholder: 'Scrivi qui' }); otherBox.value = s.t; otherBox.addEventListener('input', () => { s.t = otherBox.value; changed(q); });
@@ -133,7 +125,7 @@ export function renderForm(root, role, { preview = false, answers = {}, reqs = [
   form.append(h('footer', {}, h('button', { class: 'btn', type: preview ? 'button' : 'submit' }, ticket ? 'Apri il ticket' : 'Invia candidatura')));
   const validate = () => { let first = null; for (const q of ask) { const m = problem(q); show(q, m); if (m && !first) first = q; } if (first) { const b = boxes[first.id]; b.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); b.querySelector('input:not(:disabled,[hidden]),textarea,.dd')?.focus({ preventScroll: true }); } return !first; };
   const values = () => ask.map(q => ({ id: q.id, type: q.type, title: q.title, value: value(q) }));
-  form.addEventListener('submit', e => { e.preventDefault(); if (!preview && validate()) onSubmit?.(values()); });
+  form.addEventListener('submit', e => { e.preventDefault(); const b = form.querySelector('footer .btn'); if (preview || b.disabled || !validate()) return; b.disabled = true; Promise.resolve(onSubmit?.(values())).finally(() => { b.disabled = false; }); });
   root.replaceChildren(form); progress();
   return { values, validate, destroy: () => form.remove() };
 }

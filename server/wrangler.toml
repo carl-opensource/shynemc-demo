@@ -1,0 +1,9 @@
+name = "shynemc-api"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "dist"
+[vars]
+ORIGINS = "https://carl-opensource.github.io"
+[[d1_databases]]
+binding = "DB"
+database_name = "shynemc"
+database_id = "39e31092-5f26-459f-b0af-eccc38f36e55"

@@ -116,3 +116,11 @@ footer a{display:inline-block;padding:4px 6px;text-underline-offset:4px}
 .status{transition:transform .25s,visibility .25s}
 @media(max-width:1099px){.far .status:not([data-status-big]){transform:translateY(-80px);visibility:hidden}}
 @media(max-width:760px){#desk .prog{padding-right:104px;min-height:68px}}
+
+/* ---------- a sent request and its conversation ---------- */
+.mine li{padding:0}.case{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;width:100%;min-height:52px;padding:9px 10px;border:0;text-align:left;cursor:pointer;color:inherit;background:none;font:inherit}.case:hover{background:#2a1958}.case span i{margin-left:12px;padding:2px 8px;font-style:normal;font-size:.875rem;font-weight:600;color:#122b05;background:#7fdc3a;white-space:nowrap}.case.news{box-shadow:inset 4px 0 0 #7fdc3a}
+.caseview header p{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}.cd{font:400 1.75rem/1 "Jersey 10",sans-serif;color:#b8730a}
+.talk{display:grid;gap:14px;list-style:none;margin:28px 0 0;padding:22px;max-height:min(52vh,520px);overflow-y:auto;background:#1c0d45;box-shadow:inset 0 0 0 4px #3a2320,inset 0 0 0 7px #a0713f;color:#f8f2ff;scrollbar-color:#5a35a0 transparent}
+.talk li{max-width:82%;padding:12px 16px;background:#38207c;box-shadow:inset 3px 3px 0 #6a42b8,inset -3px -3px 0 #22104f}.talk .user{justify-self:end;background:#6f2bd9;box-shadow:inset 3px 3px 0 #a573f5,inset -3px -3px 0 #4a179c}.talk b{font:400 1.375rem/1 "Jersey 10",sans-serif;color:var(--gold)}.talk .user b{color:#fff}.talk p{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}.talk time{display:block;margin-top:6px;font-size:.875rem;color:#dcc4ff}.talk .user time{color:#f0e4ff}.talk .quiet{max-width:none;justify-self:center;background:none;box-shadow:none;color:var(--lilac);text-align:center}
+.say{margin-top:22px}.say label{font-weight:600}.sheet .say textarea{min-height:92px;margin:8px 0 14px}.over{margin-top:20px;font-weight:500}
+.caseview details{margin-top:28px;padding-top:18px;border-top:2px solid var(--line)}.caseview summary{cursor:pointer;font-weight:600;padding:8px 0}.caseview dt{font-weight:600;margin-top:14px}.caseview dd{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}

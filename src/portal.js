@@ -1,5 +1,5 @@
 // Notice board (staff applications) and ticket desk on the public site. Both open the same questionnaire.
-import { loadConfig, loadAnswers, addAnswer, loadDraft, saveDraft, clearDraft, onChange, statesOf, code } from './store.js';
+import { loadConfig, loadAnswers, addAnswer, updateAnswer, sendMessage, loadDraft, saveDraft, clearDraft, onChange, ready, isLive, statesOf, code } from './store.js';
 import { renderForm, h } from './form.js';
 import { icon, drawIcon } from './icons.js';
 import { wipe, burst } from './fx.js';
@@ -22,7 +22,7 @@ export function initPortal({ say, copy, relayout }) {
   /* ---------- lists on the page ---------- */
   const history = kind => {
     const ids = mine(), list = loadAnswers().filter(a => ids.includes(a.id) && (a.kind || 'job') === kind); if (!list.length) return null;
-    return h('div', { class: 'mine' }, h('h3', { text: kind === 'ticket' ? 'I tuoi ticket' : 'Le tue candidature' }), h('ul', {}, list.map(a => h('li', {}, h('b', { text: code(a) }), h('span', { text: a.roleName }), h('em', { class: 'st ' + a.state, text: statesOf(kind)[a.state] }), a.reply && h('p', {}, h('strong', { text: 'Risposta dello staff: ' }), a.reply)))));
+    return h('div', { class: 'mine' }, h('h3', { text: kind === 'ticket' ? 'I tuoi ticket' : 'Le tue candidature' }), h('ul', {}, list.map(a => h('li', {}, h('button', { type: 'button', class: 'case' + (a.news ? ' news' : ''), 'data-id': a.id, onclick: e => openCase(a.id, e) }, h('b', { text: code(a) }), h('span', {}, a.roleName, a.news && h('i', { text: 'Nuova risposta' })), h('em', { class: 'st ' + a.state, text: statesOf(kind)[a.state] }))))));
   };
   function draw() {
     const c = loadConfig(), jobs = c.roles.filter(r => (r.kind || 'job') === 'job' && r.on), tick = c.roles.filter(r => r.kind === 'ticket' && r.on);
@@ -52,19 +52,43 @@ export function initPortal({ say, copy, relayout }) {
     }, { from: at });
     desk.querySelector('.shutdesk').focus({ preventScroll: true });
   }
+  /* ---------- one request: its answers and the conversation with the staff ---------- */
+  const when = at => new Date(at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  let viewing = null;
+  function drawCase() {
+    const a = loadAnswers().find(x => x.id === viewing), box = body.querySelector('.talk'); if (!a || !box) return;
+    if (a.news) updateAnswer(a.id, x => { x.news = false; });
+    const st = body.querySelector('.st'); st.className = 'st ' + a.state; st.textContent = statesOf(a.kind)[a.state];
+    const said = a.msgs.filter(m => m.from !== 'log');
+    box.replaceChildren(...(said.length ? said.map(m => h('li', { class: m.from }, h('b', { text: m.from === 'user' ? 'Tu' : m.name || 'Staff' }), h('p', { text: m.text }), h('time', { text: when(m.at) }))) : [h('li', { class: 'quiet', text: 'Lo staff non ha ancora risposto. La risposta comparirà qui.' })]));
+    const shut = a.state === 'no'; body.querySelector('.say').hidden = shut; body.querySelector('.over').hidden = !shut; box.scrollTop = box.scrollHeight;
+  }
+  async function openCase(id, e) {
+    const a = loadAnswers().find(x => x.id === id), box = e.currentTarget.getBoundingClientRect(); if (!a) return refresh();
+    from = code(a);
+    await wipe(async () => {
+      viewing = id; current = null; const role = loadConfig().roles.find(r => r.id === a.role), field = h('textarea', { rows: 3, id: 'saytext', maxlength: 2000, placeholder: 'Scrivi un messaggio allo staff' }), post = async () => { const b = field.nextElementSibling; if (b.disabled) return; if (!field.value.trim()) return field.focus(); b.disabled = true; let ok, why = 'Riprova tra poco'; try { ok = await sendMessage(id, 'user', 'Tu', field.value); } catch (e) { why = e.message; } b.disabled = false; if (!ok) return say('Messaggio non inviato', why); field.value = ''; drawCase(); field.focus(); };
+      field.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) post(); });
+      body.replaceChildren(h('div', { class: 'sheet caseview' }, h('header', {}, icon(role?.icon || (a.kind === 'ticket' ? 'support' : 'guild')), h('div', {}, h('h2', { text: a.roleName }), h('p', {}, h('b', { class: 'cd', text: code(a) }), h('em', { class: 'st' }), h('span', { text: 'Inviato ' + when(a.at) })))),
+        h('ol', { class: 'talk', 'aria-live': 'polite', 'aria-label': 'Conversazione' }), h('div', { class: 'say' }, h('label', { for: 'saytext', text: 'Il tuo messaggio' }), field, h('button', { class: 'btn', type: 'button', onclick: post }, 'Invia messaggio')), h('p', { class: 'over', hidden: true, text: a.kind === 'ticket' ? 'Questo ticket è chiuso. Se serve ancora aiuto, aprine uno nuovo.' : 'Questa candidatura è chiusa.' }),
+        h('details', {}, h('summary', { text: 'Rivedi le tue risposte' }), h('dl', {}, a.items.map(i => h('div', {}, h('dt', { text: i.title }), h('dd', { text: (Array.isArray(i.value) ? i.value.join(', ') : i.value) || 'Nessuna risposta' })))))));
+      showDesk(true); desk.scrollTop = 0; drawCase();
+    }, { from: { x: box.left + box.width / 2, y: box.top + box.height / 2 } });
+    desk.querySelector('.shutdesk').focus({ preventScroll: true });
+  }
   async function send(r, items) {
     const now = loadConfig().roles.find(x => x.id === r.id); if (!now?.on) return say('Modulo chiuso', 'Lo staff lo ha appena disattivato');
-    clearTimeout(saveT); const a = addAnswer({ role: r.id, kind: r.kind || 'job', roleName: r.name, items });
-    if (!a) return say('Invio non riuscito', 'Il browser blocca la memoria. Prova fuori dalla navigazione privata');
+    clearTimeout(saveT); let a = null, why = 'Il browser blocca la memoria. Prova fuori dalla navigazione privata'; try { a = await addAnswer({ role: r.id, kind: r.kind || 'job', roleName: r.name, items }); } catch (e) { why = e.message; }
+    if (!a) return say('Invio non riuscito', why); if (current !== r) { remember(a.id); clearDraft(r.id); refresh(); return say('Inviato', code(a)); }
     remember(a.id); clearDraft(r.id); const t = a.kind === 'ticket', title = h('h2', { tabindex: '-1', text: t ? 'Ticket aperto' : 'Candidatura inviata' });
     body.replaceChildren(h('div', { class: 'sheet sent' }, icon(t ? r.icon : 'trophy'), title, h('p', { class: 'code', text: code(a) }), h('p', { text: r.thanks }), h('p', { text: 'Tieni il codice. Lo stato e la risposta dello staff compaiono qui sul sito.' }),
-      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: async () => { await copy(code(a)) ? say('Codice copiato', code(a)) : say('Copia non riuscita', 'Segna il codice a mano'); } }, 'Copia codice'), h('button', { class: 'btn v', type: 'button', onclick: close }, 'Torna al sito')), h('small', { text: 'Versione demo: l’invio resta in questo browser e non arriva ancora allo staff.' })));
+      h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', onclick: async () => { await copy(code(a)) ? say('Codice copiato', code(a)) : say('Copia non riuscita', 'Segna il codice a mano'); } }, 'Copia codice'), h('button', { class: 'btn v', type: 'button', onclick: close }, 'Torna al sito')), h('small', { text: isLive() ? 'Lo segui da questo browser: se cancelli i dati di navigazione non potrai più leggere le risposte qui.' : 'Versione demo: l’invio resta in questo browser e non arriva ancora allo staff.' })));
     desk.scrollTop = 0; title.focus({ preventScroll: true }); current = null;
     [0, 220, 480].forEach((d, i) => setTimeout(() => burst(innerWidth * [.5, .25, .75][i], innerHeight * [.3, .42, .38][i], i ? 'firework' : 'gold'), d));
   }
-  async function close() { if (desk.hidden) return; await wipe(async () => { showDesk(false); body.replaceChildren(); current = null; refresh(); }); [...document.querySelectorAll('.card,.stub')].find(b => b.querySelector('strong').textContent === from)?.focus({ preventScroll: true }); }
+  async function close() { if (desk.hidden) return; await wipe(async () => { showDesk(false); body.replaceChildren(); current = viewing = null; refresh(); }); [...document.querySelectorAll('.card,.stub,.case')].find(b => b.querySelector('strong,b').textContent === from)?.focus({ preventScroll: true }); }
   desk.querySelector('.shutdesk').addEventListener('click', close);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !desk.hidden) close(); });
-  onChange(() => { refresh(); if (current && !loadConfig().roles.find(r => r.id === current.id)?.on) say('Modulo chiuso', 'Lo staff ha disattivato questo modulo'); });
-  draw();
+  onChange(() => { if (viewing) drawCase(); const fresh = loadAnswers().find(a => a.news && a.id !== viewing && mine().includes(a.id)); if (fresh) say('Lo staff ti ha risposto', `${code(fresh)}, ${fresh.roleName}`); refresh(); if (current && !loadConfig().roles.find(r => r.id === current.id)?.on) say('Modulo chiuso', 'Lo staff ha disattivato questo modulo'); });
+  draw(); ready('site');
 }

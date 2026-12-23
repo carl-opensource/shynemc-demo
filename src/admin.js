@@ -1,8 +1,9 @@
 import { T, mk, tile, hash, glow, light } from './kit.js';
 import { gem } from './scenes/join.js';
 import { icon, drawIcon } from './icons.js';
-import { renderForm } from './form.js';
-import { uid, code, TYPES, CHECKS, KINDS, statesOf, ROLE_ICONS, ICON_NAMES, hasOptions, question, role, loadConfig, saveConfig, resetConfig, loadAnswers, saveAnswers, onChange } from './store.js';
+import { renderForm, dropdown } from './form.js';
+import { createInbox } from './inbox.js';
+import { uid, QUICK, TYPES, CHECKS, ROLE_ICONS, ICON_NAMES, hasOptions, question, role, loadConfig, saveConfig, resetConfig, onChange, login, logout, hasSession, ready, onSync, isLive } from './store.js';
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -22,7 +23,7 @@ const GL = {
   copy: '######...|#....#...|#..######|#..#....#|#..#....#|####....#|...#....#|...#....#|...######', bin: '...###...|#########|.........|.#######.|.#.#.#.#.|.#.#.#.#.|.#.#.#.#.|.#######.|..#####..',
   grip: '..##.##..|..##.##..|.........|..##.##..|..##.##..|.........|..##.##..|..##.##..|.........', star: '....#....|....#....|...###...|#########|.#######.|..#####..|..#####..|.##...##.|.#.....#.',
   eye: '.........|..#####..|.##...##.|##..##..#|#..####.#|##..##..#|.##...##.|..#####..|.........', out: '#####....|#........|#.....#..|#.....##.|#..######|#.....##.|#.....#..|#........|#####....',
-  x: '.........|.##...##.|.###.###.|..#####..|...###...|..#####..|.###.###.|.##...##.|.........', more: '.........|.........|.........|##.###.##|##.###.##|.........|.........|.........|.........', back: '.........|...#.....|..##.....|.#######.|#########|.#######.|..##.....|...#.....|.........',
+  x: '.........|.##...##.|.###.###.|..#####..|...###...|..#####..|.###.###.|.##...##.|.........', more: '.........|.........|.........|##.###.##|##.###.##|.........|.........|.........|.........', bell: '....#....|..#####..|..#####..|.#######.|.#######.|.#######.|#########|.........|...###...', tick: '.........|........#|.......##|......##.|##...##..|.##.##...|..###....|...#.....|.........', back: '.........|...#.....|..##.....|.#######.|#########|.#######.|..##.....|...#.....|.........',
 };
 function glyph(n) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path'); s.setAttribute('viewBox', '0 0 9 9'); s.setAttribute('class', 'gl'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', GL[n].split('|').flatMap((r, y) => [...r].map((c, x) => c === '#' ? `M${x} ${y}h1v1h-1z` : '')).join('')); s.append(p); return s; }
 const ib = (g, label, onclick, o = {}) => h('button', { type: 'button', class: 'ib', title: label, 'aria-label': label, onclick, ...o }, glyph(g));
@@ -34,16 +35,13 @@ function ico(n) {
 }
 
 /* ---------- state ---------- */
-const load = () => { const c = loadConfig(); c.tickets ??= true; c.reqs ??= []; c.roles = [...c.roles.filter(r => r.kind !== 'ticket'), ...c.roles.filter(r => r.kind === 'ticket')]; return c; };
-const ARCH = { id: '~old', name: 'Moduli eliminati', icon: 'rules', questions: [], old: true };
-let cfg = load(), ans = loadAnswers(), cur = cfg.roles[0]?.id, tab = 'q', act = null, picked = null, filter = 'all', find = '', view = 'one';
-const lost = () => ans.filter(a => !cfg.roles.some(r => r.id === a.role)), R = () => cur === ARCH.id ? (lost().length ? ARCH : undefined) : cfg.roles.find(r => r.id === cur);
-const of = id => id === ARCH.id ? lost() : ans.filter(a => a.role === id), fresh = id => of(id).filter(a => a.state === 'new').length, isOpen = r => r.kind === 'ticket' ? cfg.tickets : cfg.open, stateOf = a => statesOf(a.kind)[a.state];
+const load = () => { const c = loadConfig(); c.tickets ??= true; c.reqs ??= []; c.staff ??= []; c.quick ??= QUICK.map(q => ({ ...q })); c.roles = [...c.roles.filter(r => r.kind !== 'ticket'), ...c.roles.filter(r => r.kind === 'ticket')]; return c; };
+let cfg = { roles: [] }, cur, tab = 'q', act = null, place = '';
+const R = () => cfg.roles.find(r => r.id === cur), isOpen = r => r.kind === 'ticket' ? cfg.tickets : cfg.open;
 let ts, dirty = false;
 function status(t, bad) { const s = $('#saved'); if (s) { s.textContent = t; s.classList.toggle('bad', !!bad); } }
-function flush() { clearTimeout(ts); if (!dirty) return; dirty = false; saveConfig(cfg) ? status('Salvato') : status('Non salvato: il browser blocca la memoria del sito', true); }
+function flush() { clearTimeout(ts); if (!dirty) return; dirty = false; saveConfig(cfg) ? isLive() || status('Salvato') : status('Non salvato: il browser blocca la memoria del sito', true); }
 function touch(pre = true) { dirty = true; status('Salvataggio'); clearTimeout(ts); ts = setTimeout(flush, 300); if (pre) preview(); }
-const keep = () => { if (!saveAnswers(ans)) status('Risposte non salvate: il browser blocca la memoria del sito', true); };
 addEventListener('pagehide', flush);
 let tt; function say(text, undo) { const t = $('#toast'), b = $('button', t); $('p', t).textContent = text; b.hidden = !undo; b.onclick = () => { undo(); t.classList.remove('on'); }; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), undo ? 8000 : 2800); }
 function modal(cls, ...kids) { const d = h('dialog', { class: 'dlg ' + cls }, ...kids); d.addEventListener('click', e => { if (e.target === d) d.close(); }); document.body.append(d); d.showModal(); return d; }
@@ -85,19 +83,27 @@ function iconSearch() {
   } }), none);
 }
 function moveRole(kind, i, j) { const g = group(kind); if (!shift(g, i, j)) return; cfg.roles = kind === 'job' ? [...g, ...group('ticket')] : [...group('job'), ...g]; touch(false); side(); }
-const go = id => { cur = id; act = picked = null; if (id === ARCH.id) tab = 'a'; side(); main(); scrollTo(0, 0); };
+const go = id => { cur = id; act = null; side(); main(); scrollTo(0, 0); };
 function item(r, kind, i, n) {
   return h('li', { class: r.id === cur ? 'cur' : '' }, h('span', { class: 'grip rg', 'aria-hidden': 'true' }, glyph('grip')),
-    h('button', { type: 'button', class: 'pick', 'data-role': r.id, 'aria-current': r.id === cur ? 'true' : null, onclick: () => { go(r.id); $(`[data-role="${r.id}"]`)?.focus({ preventScroll: true }); } }, ico(r.icon), h('span', { class: 'nm' }, r.name || 'Senza nome'), fresh(r.id) ? h('em', { title: 'Da leggere' }, fresh(r.id)) : null),
+    h('button', { type: 'button', class: 'pick', 'data-role': r.id, 'aria-current': r.id === cur ? 'true' : null, onclick: () => { go(r.id); $(`[data-role="${r.id}"]`)?.focus({ preventScroll: true }); } }, ico(r.icon), h('span', { class: 'nm' }, r.name || 'Senza nome'), inbox.fresh(r.id) ? h('em', { title: 'Da leggere' }, inbox.fresh(r.id)) : null),
     sw(r.on, `${r.name} visibile sul sito`, v => { r.on = v; touch(false); side(); head(); $(`[data-role="${r.id}"]`).parentNode.querySelector('.sw').focus(); }),
     ib('more', `Azioni per ${r.name}`, e => menu(e.currentTarget, [i > 0 && ['up', 'Sposta su', () => moveRole(kind, i, i - 1)], i < n - 1 && ['down', 'Sposta giù', () => moveRole(kind, i, i + 1)], ['copy', 'Duplica', () => dupRole(r)], ['bin', 'Elimina', () => delRole(r)]])));
 }
+// In Centrale the sidebar lists the forms as a filter, in Moduli it is the editor's list.
+function sideInbox() {
+  const f = document.activeElement?.closest?.('#groups [data-role]')?.dataset.role, one = (id, name, pic, n) => h('li', { class: inbox.form() === id ? 'cur' : '' }, h('button', { type: 'button', class: 'pick', 'data-role': id, 'aria-pressed': String(inbox.form() === id), onclick: () => inbox.pick(id) }, ico(pic), h('span', { class: 'nm' }, name || 'Senza nome'), n ? h('em', { title: 'Da leggere' }, n) : null));
+  $('#groups').replaceChildren(h('ul', { class: 'roles' }, one('', 'Tutti i moduli', 'bell', inbox.unread())), ...Object.entries(GR).map(([k, [, title]]) => { const g = group(k); return g.length ? h('section', { class: 'grp', 'aria-label': title }, h('h2', { class: 'gt' }, title), h('ul', { class: 'roles' }, g.map(r => one(r.id, r.name, r.icon, inbox.fresh(r.id))))) : ''; }));
+  if (f !== undefined) $(`#groups [data-role="${f}"]`)?.focus({ preventScroll: true });
+}
+function counts() { const n = inbox.unread(), b = $('#unread'); b.textContent = n; b.hidden = !n; $('#go-inbox').setAttribute('aria-label', n ? `Centrale, ${n} da leggere` : 'Centrale'); document.title = (n && inside ? `(${n}) ` : '') + 'Pannello staff, ShyneMC'; if (place === 'inbox') sideInbox(); }
 function side() {
+  counts(); if (place !== 'forms') return;
   const y = $$('#groups ul').map(u => u.scrollLeft);
   $('#groups').replaceChildren(...Object.entries(GR).map(([k, [key, title, yes, no, add]]) => {
     const g = group(k), on = cfg[key], ul = h('ul', { class: 'roles' }, g.map((r, i) => item(r, k, i, g.length))); sortable(ul, '.rg', (a, b) => moveRole(k, a, b));
     return h('section', { class: 'grp' + (on ? ' on' : ''), 'aria-label': title }, h('div', { class: 'master' }, h('span', { class: 'lamp' }), h('div', {}, h('b', {}, `${title} ${on ? yes : no}`), h('small', {}, on ? `${g.filter(r => r.on).length} su ${g.length} visibili` : 'Nascoste sul sito'.replace('Nascoste', k === 'job' ? 'Nascoste' : 'Nascosti'))), sw(on, title + ' ' + yes, v => { cfg[key] = v; touch(false); side(); head(); $(`[data-k=${k}] .sw`)?.focus(); }, 'big')), ul, h('button', { type: 'button', class: 'newr', onclick: () => newRole(k) }, add));
-  }), ...(lost().length ? [h('ul', { class: 'roles arch' }, h('li', { class: cur === ARCH.id ? 'cur' : '' }, h('button', { type: 'button', class: 'pick', 'aria-current': cur === ARCH.id ? 'true' : null, onclick: () => go(ARCH.id) }, ico(ARCH.icon), h('span', { class: 'nm' }, ARCH.name), h('em', {}, lost().length))))] : []));
+  }));
   $$('#groups .grp').forEach((s, i) => { s.querySelector('.master').dataset.k = Object.keys(GR)[i]; }); $$('#groups ul').forEach((u, i) => u.scrollLeft = y[i] || 0);
 }
 function newRole(kind) { const r = role({ kind, ...(kind === 'ticket' ? { thanks: 'Lo staff ti risponderà appena possibile.' } : {}) }); cfg.roles.push(r); cfg.roles = [...group('job'), ...group('ticket')]; tab = 's'; touch(); go(r.id); const n = $('#rname'); n.focus(); n.select(); }
@@ -105,18 +111,20 @@ function dupRole(r) { const s = structuredClone(r); s.id = uid(); s.name = s.nam
 function delRole(r) { const i = cfg.roles.indexOf(r); cfg.roles.splice(i, 1); touch(); if (cur === r.id) go(cfg.roles[Math.min(i, cfg.roles.length - 1)]?.id); else side(); say(`${r.name} eliminato`, () => { cfg.roles.splice(i, 0, r); touch(); go(r.id); }); }
 
 /* ---------- main frame ---------- */
-const TABS = { q: 'Domande', a: 'Risposte', s: 'Impostazioni' };
+const TABS = { q: 'Domande', s: 'Impostazioni' };
 function head() {
   const r = R(), el = $('#head'); if (!el || !r) return; const k = kindOf(r);
-  el.replaceChildren(h('div', { class: 'head' }, ico(r.icon), h('div', { class: 'hdt' }, h('h1', {}, r.name || 'Senza nome'), r.old ? h('span', { class: 'st' }, 'Risposte di moduli che non esistono più') : h('span', { class: r.on && isOpen(r) ? 'st on' : 'st' }, !isOpen(r) ? `${GR[k][1]} ${GR[k][3]}` : r.on ? 'Visibile sul sito' : 'Non visibile sul sito')), h('span', { id: 'saved', role: 'status' }, 'Salvato'), r.old ? null : h('button', { type: 'button', class: 'btn v pvb', onclick: openPreview }, 'Anteprima'), h('a', { class: 'btn v', href: r.kind === 'ticket' ? '../#aiuto' : '../#candidature', target: '_blank', rel: 'noopener' }, 'Vedi il sito')),
-    r.old ? '' : h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Sezioni del modulo' }, Object.entries(TABS).map(([k, l]) => h('button', { type: 'button', role: 'tab', id: 'tab-' + k, 'aria-controls': 'pane', 'aria-selected': String(k === tab), tabindex: k === tab ? 0 : -1, onclick: () => { tab = k; main(); $('#tab-' + k).focus({ preventScroll: true }); }, onkeydown: e => { const ks = Object.keys(TABS), d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) $('#tab-' + ks[(ks.indexOf(k) + d + 3) % 3]).click(); } }, k === 'a' ? `${l} (${of(r.id).length})` : l))));
+  const n = inbox.count(r.id);
+  el.replaceChildren(h('div', { class: 'head' }, ico(r.icon), h('div', { class: 'hdt' }, h('h1', {}, r.name || 'Senza nome'), h('span', { class: r.on && isOpen(r) ? 'st on' : 'st' }, !isOpen(r) ? `${GR[k][1]} ${GR[k][3]}` : r.on ? 'Visibile sul sito' : 'Non visibile sul sito')), h('span', { id: 'saved', role: 'status' }, 'Salvato'), h('button', { type: 'button', class: 'btn v pvb', onclick: openPreview }, 'Anteprima'), h('a', { class: 'btn v', href: r.kind === 'ticket' ? '../#aiuto' : '../#candidature', target: '_blank', rel: 'noopener' }, 'Vedi il sito')),
+    n ? h('a', { class: 'lk got', href: '#centrale', onclick: () => inbox.filter(r.id) }, n === 1 ? 'Vedi 1 risposta' : `Vedi le ${n} risposte`) : '',
+    h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Sezioni del modulo' }, Object.entries(TABS).map(([k, l]) => h('button', { type: 'button', role: 'tab', id: 'tab-' + k, 'aria-controls': 'pane', 'aria-selected': String(k === tab), tabindex: k === tab ? 0 : -1, onclick: () => { tab = k; main(); $('#tab-' + k).focus({ preventScroll: true }); }, onkeydown: e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') $('#tab-' + (k === 'q' ? 's' : 'q')).click(); } }, l))));
 }
 function main() {
-  if (!R() && cur === ARCH.id) { cur = cfg.roles[0]?.id; side(); } const m = $('#main'), r = R(); if (r?.old) tab = 'a'; $('#app').dataset.tab = r ? tab : 'none';
+  const m = $('#main'), r = R(); $('#app').dataset.tab = r ? tab : 'none';
   if (!r) { m.replaceChildren(h('div', { class: 'empty' }, ico('guild'), h('h2', {}, 'Nessun modulo'), h('p', {}, 'Crea il primo ruolo per iniziare a ricevere candidature.'), h('button', { class: 'btn', onclick: () => newRole('job') }, 'Nuovo ruolo'), h('button', { class: 'btn v', onclick: restore }, 'Ripristina i moduli iniziali'))); preview(); return; }
-  m.replaceChildren(h('header', { id: 'head' }), h('div', { id: 'pane', role: 'tabpanel', 'aria-labelledby': 'tab-' + tab })); head(); ({ q: paneQ, a: paneA, s: paneS })[tab](); preview();
+  m.replaceChildren(h('header', { id: 'head' }), h('div', { id: 'pane', role: 'tabpanel', 'aria-labelledby': 'tab-' + tab })); head(); ({ q: paneQ, s: paneS })[tab](); preview();
 }
-let pt, pf; function preview() { clearTimeout(pt); pt = setTimeout(() => { const r = R(), box = $('#pv'), y = box.scrollTop; pf?.destroy?.(); pf = null; box.replaceChildren(); if (!r || tab === 'a' || innerWidth < 1280) return; pf = renderForm(box, structuredClone(r), { preview: true }); box.scrollTop = y; }, 160); }
+let pt, pf; function preview() { clearTimeout(pt); pt = setTimeout(() => { const r = R(), box = $('#pv'), y = box.scrollTop; pf?.destroy?.(); pf = null; box.replaceChildren(); if (!r || place !== 'forms' || innerWidth < 1280) return; pf = renderForm(box, structuredClone(r), { preview: true }); box.scrollTop = y; }, 160); }
 addEventListener('resize', preview);
 function openPreview() { const box = h('div', { class: 'pvd' }), d = modal('wide', h('div', { class: 'dh' }, h('h2', {}, 'Anteprima'), ib('x', 'Chiudi anteprima', () => d.close())), box), f = renderForm(box, structuredClone(R()), { preview: true }); d.addEventListener('close', () => { f?.destroy?.(); d.remove(); }); }
 
@@ -125,7 +133,7 @@ const field = (label, input, cls = '', hint) => h('label', { class: 'f ' + cls }
 const grow = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 4 + 'px'; };
 function text(o, k, p = {}, after) { const t = h(p.area ? 'textarea' : 'input', { value: o[k], rows: p.area ? p.rows || 1 : null, maxlength: 2000, ...p, area: null }); t.addEventListener('input', () => { o[k] = t.value; if (p.area) grow(t); touch(); after?.(t.value); }); if (p.area) requestAnimationFrame(() => t.isConnected && grow(t)); return t; }
 const num = (o, k, p = {}) => { const t = h('input', { type: 'number', inputmode: 'numeric', value: o[k] || '', placeholder: 'Nessuno', min: 0, ...p }); t.addEventListener('input', () => { o[k] = Math.max(0, Math.floor(+t.value || 0)); touch(); }); return t; };
-const pick = (o, k, entries, after) => { const s = h('select', {}, entries.map(([v, l]) => h('option', { value: v }, l))); s.value = String(o[k]); s.onchange = () => { o[k] = typeof o[k] === 'number' ? +s.value : s.value; touch(); after?.(); }; return s; };
+const pick = (o, k, entries, after, p) => { return dropdown({ id: 'd' + uid(), 'aria-label': p }, entries.map(([, text]) => ({ text })), entries.findIndex(e => String(e[0]) === String(o[k])), i => { const v = entries[i][0]; o[k] = typeof o[k] === 'number' ? +v : v; touch(); after?.(); }); };
 
 function paneQ() {
   const r = R(); $('#pane').replaceChildren(h('ol', { id: 'qs' }), h('div', { class: 'add', role: 'toolbar', 'aria-label': 'Aggiungi una domanda' }, h('b', {}, 'Aggiungi'), Object.entries(TYPES).map(([k, l]) => h('button', { type: 'button', title: l, 'aria-label': 'Aggiungi ' + l.toLowerCase(), onclick: () => addQ(k) }, glyph(k), h('span', {}, l)))));
@@ -149,9 +157,9 @@ function edit(q, i, r) {
 }
 function body(q) {
   if (hasOptions(q.type)) return options(q);
-  if (q.type === 'short') return h('div', { class: 'opx' }, field('Controllo', pick(q, 'check', Object.entries(CHECKS), () => drawQ('select'))), field(q.check === 'number' ? 'Valore minimo' : 'Caratteri minimi', num(q, 'min')), field(q.check === 'number' ? 'Valore massimo' : 'Caratteri massimi', num(q, 'limit')));
+  if (q.type === 'short') return h('div', { class: 'opx' }, field('Controllo', pick(q, 'check', Object.entries(CHECKS), () => drawQ('.dd'), 'Controllo')), field(q.check === 'number' ? 'Valore minimo' : 'Caratteri minimi', num(q, 'min')), field(q.check === 'number' ? 'Valore massimo' : 'Caratteri massimi', num(q, 'limit')));
   if (q.type === 'long') return h('div', { class: 'opx' }, field('Caratteri minimi', num(q, 'min')), field('Caratteri massimi', num(q, 'limit')));
-  if (q.type === 'scale') return h('div', { class: 'opx' }, field('Da', pick(q, 'from', [[0, '0'], [1, '1']])), field('A', pick(q, 'to', [2, 3, 4, 5, 6, 7, 8, 9, 10].map(v => [v, String(v)]))), field('Etichetta minimo', text(q, 'low', { placeholder: 'Per niente' })), field('Etichetta massimo', text(q, 'high', { placeholder: 'Moltissimo' })));
+  if (q.type === 'scale') return h('div', { class: 'opx' }, field('Da', pick(q, 'from', [[0, '0'], [1, '1']], null, 'Da')), field('A', pick(q, 'to', [2, 3, 4, 5, 6, 7, 8, 9, 10].map(v => [v, String(v)]), null, 'A')), field('Etichetta minimo', text(q, 'low', { placeholder: 'Per niente' })), field('Etichetta massimo', text(q, 'high', { placeholder: 'Moltissimo' })));
   if (q.type === 'date') return h('p', { class: 'quiet' }, 'Chi compila sceglie una data dal calendario.'); return null;
 }
 function options(q) {
@@ -167,66 +175,17 @@ function options(q) {
     h('div', { class: 'row' }, h('button', { type: 'button', class: 'lk addo', onclick: () => { q.options.push(''); redraw(q.options.length - 1); } }, 'Aggiungi opzione'), !q.other ? h('button', { type: 'button', class: 'lk', onclick: () => { q.other = true; touch(); drawQ('.addo'); } }, 'Aggiungi Altro') : null, q.type === 'multi' ? field('Scelte massime', num(q, 'max'), 'in') : null));
 }
 
-/* ---------- answers ---------- */
-const when = ms => new Date(ms).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const val = v => Array.isArray(v) ? v.join(', ') : String(v ?? ''), who = a => val(a.items.find(i => i.type === 'short' && val(i.value))?.value) || 'Senza nome';
-const shown = () => of(cur).filter(a => (filter === 'all' || (filter === 'star' ? a.star : a.state === filter)) && (!find || [code(a), a.roleName, a.note, a.reply, ...a.items.map(i => i.title + ' ' + val(i.value))].join(' ').toLowerCase().includes(find.toLowerCase())));
-const labels = () => ({ all: 'Tutte', ...statesOf(R()?.kind), star: 'Preferite', ...(R()?.kind === 'ticket' ? { all: 'Tutti', star: 'Preferiti' } : {}) });
-function paneA() {
-  const all = of(cur), p = $('#pane'), tk = R().kind === 'ticket'; if (!all.length) { p.replaceChildren(h('div', { class: 'empty' }, ico(tk ? 'support' : 'guild'), h('h2', {}, tk ? 'Ancora nessun ticket' : 'Ancora nessuna candidatura'), h('p', {}, 'Le risposte inviate dal sito in questo browser compaiono qui, anche mentre il pannello è aperto.'), h('button', { class: 'btn', onclick: samples }, 'Carica risposte di esempio'))); return; }
-  const s = h('input', { type: 'search', value: find, placeholder: 'Cerca nelle risposte', 'aria-label': 'Cerca nelle risposte', oninput: () => { find = s.value; inbox(); } });
-  p.replaceChildren(h('div', { class: 'bar' }, h('div', { class: 'seg' }, [['one', 'Una per una'], ['sum', 'Riepilogo']].map(([k, l]) => h('button', { type: 'button', 'aria-pressed': String(view === k), onclick: () => { view = k; paneA(); $('.seg [aria-pressed=true]').focus(); } }, l))), h('span', { class: 'sp' }), h('button', { type: 'button', class: 'btn v', onclick: csv }, 'Scarica CSV'), all.some(a => a.sample) ? h('button', { type: 'button', class: 'btn v', onclick: () => { const gone = of(cur).filter(a => a.sample); ans = ans.filter(a => !gone.includes(a)); picked = null; keep(); side(); main(); say('Esempi rimossi', () => { ans = [...ans, ...gone].sort((a, b) => b.at - a.at); keep(); side(); main(); }); } }, 'Togli gli esempi') : null),
-    view === 'sum' ? summary(all) : h('div', {}, h('div', { class: 'bar flt' }, s, Object.keys(labels()).map(k => h('button', { type: 'button', class: 'chip', 'data-k': k, onclick: () => { filter = k; inbox(); } }))), h('div', { class: 'inbox' }, h('ul', { id: 'list' }), h('article', { id: 'one' }))));
-  if (view === 'one') inbox();
-}
-const big = () => innerWidth > 900;
-function inbox() {
-  const all = of(cur), L = shown(), lb = labels(); $$('.chip').forEach(c => { const k = c.dataset.k, n = k === 'all' ? all.length : all.filter(a => k === 'star' ? a.star : a.state === k).length; c.textContent = `${lb[k]} ${n}`; c.setAttribute('aria-pressed', String(filter === k)); });
-  if (!L.some(a => a.id === picked)) picked = big() ? L[0]?.id : null;
-  $('#list').replaceChildren(...(L.length ? L.map(a => h('li', {}, h('button', { type: 'button', 'data-id': a.id, 'aria-current': a.id === picked ? 'true' : null, onclick: () => { picked = a.id; inbox(); (big() ? $('#list [aria-current]') : $('#one .ib')).focus(); }, onkeydown: e => { const b = $$('#list button'), d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0, t = b[b.indexOf(e.currentTarget) + d]; if (d) { e.preventDefault(); if (t) { picked = t.dataset.id; inbox(); $('#list [aria-current]').focus(); } } } }, h('b', {}, who(a), a.star ? glyph('star') : null), h('span', { class: 's ' + a.state }, stateOf(a)), h('small', {}, h('span', {}, code(a)), R().old ? h('span', {}, a.roleName || 'Modulo eliminato') : null, h('span', {}, when(a.at)), a.sample ? h('span', { class: 'tag' }, 'Esempio') : null)))) : [h('li', { class: 'none' }, 'Nessuna risposta con questi filtri.')]));
-  one(L.find(a => a.id === picked));
-}
-function one(a) {
-  const el = $('#one'); el.closest('.inbox').classList.toggle('det', !!a); if (!a) { el.replaceChildren(); return; }
-  const upd = f => { f(); keep(); side(); inbox(); }, area = (k, ph) => { const t = h('textarea', { rows: 3, maxlength: 2000, value: a[k] || '', placeholder: ph, oninput: () => { a[k] = t.value; keep(); } }); return t; };
-  el.replaceChildren(h('div', { class: 'oh' }, ib('back', 'Torna all’elenco', () => { picked = null; inbox(); $('#list button')?.focus(); }, { class: 'ib bk' }), h('div', {}, h('h2', {}, who(a)), h('small', {}, h('span', {}, code(a)), h('span', {}, a.roleName), h('span', {}, when(a.at)), a.sample ? h('span', { class: 'tag' }, 'Esempio') : null)), h('span', { class: 'sp' }), ib('star', a.star ? 'Togli dalle preferite' : 'Aggiungi alle preferite', () => { upd(() => a.star = !a.star); $('#one [data-star]')?.focus(); }, { 'aria-pressed': String(!!a.star), 'data-star': true }), ib('bin', 'Elimina', () => { const i = ans.indexOf(a), back = cur; ans.splice(i, 1); keep(); side(); main(); say(`${code(a)} eliminato`, () => { ans.splice(i, 0, a); cur = back; tab = 'a'; picked = a.id; keep(); side(); main(); }); })),
-    h('div', { class: 'seg sts', role: 'group', 'aria-label': 'Stato' }, Object.entries(statesOf(a.kind)).map(([k, l]) => h('button', { type: 'button', class: k, 'data-st': k, 'aria-pressed': String(a.state === k), onclick: () => { if (filter !== 'all' && filter !== 'star') filter = 'all'; upd(() => a.state = k); $(`#one [data-st=${k}]`)?.focus(); } }, l))),
-    h('dl', {}, a.items.filter(i => i.type !== 'info').map(i => h('div', {}, h('dt', {}, i.title || 'Domanda senza titolo'), h('dd', { class: val(i.value) ? '' : 'mute' }, Array.isArray(i.value) && i.value.length ? i.value.map(v => h('span', { class: 'pill' }, v)) : i.type === 'date' && /^\d{4}-\d\d-\d\d$/.test(val(i.value)) ? new Date(i.value + 'T12:00').toLocaleDateString('it-IT') : val(i.value) || 'Nessuna risposta')))),
-    h('div', { class: 'wr' }, field('Risposta visibile all’utente', area('reply', 'Scrivi a chi ha inviato la richiesta'), 'rep', 'Chi l’ha inviata la legge sul sito, insieme allo stato.'), field('Nota privata', area('note', 'Appunti per lo staff'), '', 'La vede solo lo staff.')));
-}
-function summary(all) {
-  const r = R(), qs = r.old ? [...new Map(all.flatMap(a => a.items).map(i => [i.id, { options: [], from: 1, to: 1, ...i }])).values()] : r.questions;
-  return h('div', { class: 'sum' }, qs.filter(q => q.type !== 'info').map(q => {
-    const v = all.map(a => a.items.find(i => i.id === q.id)?.value).filter(x => val(x)), box = h('section', {}, h('h3', {}, q.title || 'Domanda senza titolo'), h('p', { class: 'quiet' }, v.length === 1 ? '1 risposta' : `${v.length} risposte`));
-    if (hasOptions(q.type) || q.type === 'scale') {
-      const cnt = new Map(hasOptions(q.type) ? q.options.map(o => [o, 0]) : r.old ? [] : Array.from({ length: q.to - q.from + 1 }, (_, i) => [String(q.from + i), 0])); v.flat().forEach(x => cnt.set(String(x), (cnt.get(String(x)) || 0) + 1)); const top = Math.max(1, ...cnt.values());
-      if (q.type === 'scale' && v.length) box.append(h('p', { class: 'avg' }, 'Media ', h('b', {}, (v.reduce((s, x) => s + +x, 0) / v.length).toLocaleString('it-IT', { maximumFractionDigits: 1 })), r.old ? '' : ` su ${q.to}`));
-      box.append(h('table', {}, h('tbody', {}, [...cnt].map(([k, n]) => h('tr', {}, h('th', { scope: 'row' }, k), h('td', {}, h('i', { style: `width:${n / top * 100}%` })), h('td', {}, `${n} (${v.length ? Math.round(n / v.length * 100) : 0}%)`))))));
-    } else box.append(h('ul', {}, v.slice(0, 5).map(x => h('li', {}, val(x))), v.length > 5 ? h('li', { class: 'quiet' }, `e altre ${v.length - 5}`) : null)); return box;
-  }));
-}
-const save = (name, text, type) => { const u = URL.createObjectURL(new Blob([text], { type })), a = h('a', { href: u, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1000); };
-// A leading = + - @ would run as a formula in a spreadsheet, so those cells get an apostrophe.
-const cell = v => { v = val(v); if (/^\s*[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
-function csv() {
-  const L = of(cur), cols = new Map(R().questions.filter(q => q.type !== 'info').map(q => [q.id, q.title])); L.forEach(a => a.items.forEach(i => { if (i.type !== 'info' && !cols.has(i.id)) cols.set(i.id, i.title); }));
-  const rows = [['Codice', 'Modulo', 'Data', 'Stato', 'Preferita', 'Risposta all’utente', 'Nota privata', 'Esempio', ...cols.values()], ...L.map(a => [code(a), a.roleName, new Date(a.at).toLocaleString('it-IT'), stateOf(a), a.star ? 'Sì' : 'No', a.reply, a.note, a.sample ? 'Sì' : 'No', ...[...cols.keys()].map(k => a.items.find(i => i.id === k)?.value)])];
-  save(`risposte-${(R().name || 'modulo').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`, '\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n'), 'text/csv;charset=utf-8'); say('CSV scaricato');
-}
-function samples() {
-  const r = R(), rnd = a => a[Math.random() * a.length | 0], now = Date.now(), nm = ['esempio_luna', 'esempio_ferro', 'esempio_nether', 'esempio_volpe', 'esempio_quarzo', 'esempio_pixel'], n0 = Math.max(0, ...ans.map(a => a.num || 0));
-  const lines = r.kind === 'ticket' ? ['Testo di esempio: succede ogni volta che rientro nel server, anche dopo un riavvio.', 'Testo di esempio: è capitato ieri sera vicino allo spawn, c’erano altri due giocatori.', 'Testo di esempio: ho già riprovato con un altro account e il risultato è lo stesso.'] : ['Testo di esempio: ascolto entrambe le parti, salvo gli screenshot e ne parlo con lo staff.', 'Testo di esempio: provo a riprodurre il problema, cerco la causa e procedo un passo alla volta.', 'Testo di esempio: resto calmo, applico il regolamento e spiego il motivo della decisione.'];
-  const mkv = (q, i) => { if (q.type === 'short') return { number: String(Math.max(q.min || 0, 14) + (Math.random() * 12 | 0)), email: nm[i] + '@example.com', url: 'https://example.com/' + nm[i] }[q.check] || nm[i]; if (q.type === 'long') return rnd(lines); if (q.type === 'multi') return [...q.options].sort(() => Math.random() - .5).slice(0, Math.min(q.options.length, q.max || 9, 1 + (Math.random() * 3 | 0))); if (hasOptions(q.type)) return rnd(q.options); if (q.type === 'scale') return String(q.from + Math.round((q.to - q.from) * (.35 + Math.random() * .65))); return q.type === 'date' ? new Date(now - i * 864e5).toISOString().slice(0, 10) : ''; };
-  ans = [...nm.map((_, i) => ({ id: uid(), role: r.id, roleName: r.name, kind: kindOf(r), num: n0 + 6 - i, at: now - i * 9.7e6 - 6e5, state: ['new', 'new', 'wait', 'new', 'ok', 'no'][i], star: i === 1, note: '', reply: '', sample: true, items: r.questions.map(q => ({ id: q.id, type: q.type, title: q.title, value: mkv(q, i) })) })), ...ans]; keep(); side(); main();
-}
-
 /* ---------- settings ---------- */
+const save = (name, text, type) => { const u = URL.createObjectURL(new Blob([text], { type })), a = h('a', { href: u, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1000); };
 function paneS() {
   const r = R(), sync = () => { side(); $('#head h1').textContent = r.name || 'Senza nome'; }, reqs = { t: cfg.reqs.join('\n') }, rq = h('textarea', { value: reqs.t, rows: 6, oninput: () => { cfg.reqs = rq.value.split('\n').map(s => s.trim().slice(0, 160)).filter(Boolean).slice(0, 20); touch(false); } });
+  const st = h('textarea', { value: cfg.staff.join('\n'), rows: 4, oninput: () => { cfg.staff = [...new Set(st.value.split('\n').map(s => s.trim().slice(0, 30)).filter(Boolean))].slice(0, 50); touch(false); } }), quick = h('div', { class: 'qks' });
+  const drawQuick = focus => { quick.replaceChildren(...cfg.quick.map((q, i) => h('div', { class: 'qk' }, h('input', { value: q.title, maxlength: 40, placeholder: 'Titolo', 'aria-label': `Titolo della risposta ${i + 1}`, oninput: e => { q.title = e.target.value; touch(false); } }), ib('x', `Togli la risposta ${i + 1}`, () => { cfg.quick.splice(i, 1); touch(false); drawQuick(); $('.addq').focus(); }), h('textarea', { value: q.text, rows: 2, maxlength: 1000, placeholder: 'Testo', 'aria-label': `Testo della risposta ${i + 1}`, oninput: e => { q.text = e.target.value; touch(false); } }))), cfg.quick.length < 30 ? h('button', { type: 'button', class: 'lk addq', onclick: () => { cfg.quick.push({ title: '', text: '' }); touch(false); drawQuick(true); } }, 'Aggiungi risposta') : ''); if (focus) $$('.qk input', quick).at(-1).focus(); }; drawQuick();
   $('#pane').replaceChildren(h('section', { class: 'set' }, h('h2', {}, r.kind === 'ticket' ? 'Questo ticket' : 'Questo ruolo'), field('Nome', text(r, 'name', { id: 'rname', maxlength: 40 }, sync)),
     h('fieldset', {}, h('legend', {}, 'Icona'), iconSearch(), h('div', { class: 'icons' }, ROLE_ICONS.map(n => h('button', { type: 'button', title: ICON_NAMES[n], 'aria-pressed': String(r.icon === n), 'aria-label': ICON_NAMES[n], onclick: () => { r.icon = n; touch(); side(); head(); paneS(); $('.icons [aria-pressed=true]').focus(); } }, ico(n))))),
     field('Descrizione in bacheca', text(r, 'desc', { area: true, maxlength: 160 })), field('Introduzione del questionario', text(r, 'intro', { area: true, rows: 2 })), field('Messaggio dopo l’invio', text(r, 'thanks', { area: true, rows: 2 })), h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn v', onclick: () => dupRole(r) }, 'Duplica'), h('button', { type: 'button', class: 'btn red', onclick: () => delRole(r) }, 'Elimina'))),
     h('section', { class: 'set' }, h('h2', {}, 'Tutto il sito'), field('Requisiti per candidarsi', rq, '', 'Uno per riga.'), field('Avviso quando le candidature sono chiuse', text(cfg, 'notice', { area: true, rows: 2, maxlength: 300 })),
+      field('Nomi dello staff', st, '', 'Uno per riga. Compaiono in Centrale per assegnare le richieste.'), h('fieldset', {}, h('legend', {}, 'Risposte pronte'), h('p', { class: 'quiet' }, '{nome} diventa il nome di chi ha scritto.'), quick),
       h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn v', onclick: () => { save('shynemc-moduli.json', JSON.stringify(cfg, null, 2), 'application/json'); say('Moduli esportati'); } }, 'Esporta moduli'), h('button', { type: 'button', class: 'btn v', onclick: importJson }, 'Importa moduli'), h('button', { type: 'button', class: 'btn v', onclick: restore }, 'Ripristina iniziali'))));
 }
 async function restore() { if (cfg.roles.length && !await ask('Ripristinare i moduli iniziali?', 'Ruoli, ticket e domande attuali vengono sostituiti. Le risposte ricevute restano.', 'Ripristina')) return; swap(resetConfig(), 'Moduli iniziali ripristinati'); }
@@ -236,17 +195,31 @@ function clean(c) {
   if (!c || !Array.isArray(c.roles) || !c.roles.length || c.roles.length > 50) return null; const s = (v, n = 2000) => typeof v === 'string' ? v.slice(0, n) : '', n = (v, d = 0) => Number.isFinite(+v) ? Math.max(0, Math.floor(+v)) : d, ids = new Set(), id = v => { const k = typeof v === 'string' && /^[\w-]{1,40}$/.test(v) && !ids.has(v) ? v : uid(); ids.add(k); return k; };
   if (!c.roles.every(r => r && typeof r.name === 'string' && Array.isArray(r.questions) && r.questions.length <= 200 && r.questions.every(q => q && Object.hasOwn(TYPES, q.type)))) return null;
   const roles = c.roles.map(r => role({ id: id(r.id), kind: kindOf(r), name: s(r.name, 40), icon: ROLE_ICONS.includes(r.icon) ? r.icon : 'event', desc: s(r.desc, 160), on: r.on === true, intro: s(r.intro), thanks: s(r.thanks), questions: r.questions.map(q => question(q.type, { id: id(q.id), title: s(q.title), help: s(q.help), req: q.req === true && q.type !== 'info', options: Array.isArray(q.options) && q.options.length ? q.options.slice(0, 100).map(o => s(String(o), 300)) : hasOptions(q.type) ? ['Opzione 1'] : [], other: q.other === true, max: n(q.max), check: Object.hasOwn(CHECKS, q.check) ? q.check : 'none', min: n(q.min), limit: n(q.limit), from: n(q.from, 1) ? 1 : 0, to: Math.min(10, Math.max(2, n(q.to, 5))), low: s(q.low), high: s(q.high) })) }));
-  return { open: c.open !== false, tickets: c.tickets !== false, notice: s(c.notice, 300), reqs: Array.isArray(c.reqs) ? c.reqs.slice(0, 20).map(v => s(v, 160)).filter(Boolean) : [], roles: [...roles.filter(r => r.kind === 'job'), ...roles.filter(r => r.kind === 'ticket')] };
+  return { open: c.open !== false, tickets: c.tickets !== false, notice: s(c.notice, 300), reqs: Array.isArray(c.reqs) ? c.reqs.slice(0, 20).map(v => s(v, 160)).filter(Boolean) : [], staff: Array.isArray(c.staff) ? [...new Set(c.staff.map(v => s(v, 30).trim()).filter(Boolean))].slice(0, 50) : cfg.staff, quick: Array.isArray(c.quick) ? c.quick.slice(0, 30).map(q => ({ title: s(q?.title, 40), text: s(q?.text, 1000) })) : cfg.quick, roles: [...roles.filter(r => r.kind === 'job'), ...roles.filter(r => r.kind === 'ticket')] };
 }
 function importJson() { const f = h('input', { type: 'file', accept: '.json,application/json' }); f.onchange = async () => { const file = f.files[0]; if (!file) return; let c = null; try { if (file.size < 2e6) c = clean(JSON.parse(await file.text())); } catch { /* reported below */ } if (!c) return say('File non valido: scegli un JSON esportato da questo pannello.'); if (await ask('Importare i moduli?', `Moduli nel file: ${c.roles.length}. Sostituiscono quelli attuali.`, 'Importa')) swap(c, 'Moduli importati'); }; f.click(); }
 
+/* ---------- places: Centrale and Moduli ---------- */
+let inside = false;
+const inbox = createInbox($('#inbox'), { h, glyph, ib, ico, menu, say, modal, save, counts, cfg: () => cfg, saveCfg: () => touch(false), edit: id => { cur = id; tab = 'q'; act = null; location.hash = '#moduli'; } });
+function route() {
+  if (!inside) return; const next = location.hash === '#moduli' ? 'forms' : 'inbox', moved = next !== place; place = next; $('#app').dataset.place = place; $('#main').hidden = place !== 'forms';
+  $$('.places a').forEach(a => { a.hash === (place === 'forms' ? '#moduli' : '#centrale') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
+  if (place === 'forms') { inbox.hide(); side(); main(); } else { flush(); inbox.show(); } if (moved) scrollTo(0, 0);
+}
+addEventListener('hashchange', route);
 onChange(k => {
-  if (k === 'answers') { const old = new Set(ans.map(a => a.id)); ans = loadAnswers(); side(); head(); if (tab === 'a' && R() && !document.activeElement?.closest('#one textarea')) paneA(); const n = ans.find(a => !old.has(a.id)); if (n) say(`${code(n)}: nuova risposta per ${n.roleName || 'un modulo'}`); }
-  else { cfg = load(); if (!R()) cur = cfg.roles[0]?.id; side(); main(); }
+  if (!inside) return; if (k === 'answers') { inbox.refresh(); if (place === 'forms') { side(); head(); } return; }
+  if (dirty) return; const c = load(); if (JSON.stringify(c) === JSON.stringify(cfg)) return; cfg = c; if (!R()) cur = cfg.roles[0]?.id; if (place === 'forms') { side(); main(); } else inbox.redraw();
+});
+const note = $('#note'); if (isLive()) note.textContent = 'Collegato al server';
+onSync((s, msg) => {
+  if (!inside) return; if (s === 'error' && msg === 'session') { inside = false; document.querySelectorAll('dialog,.menu').forEach(d => d.remove()); shutDoors('Sessione scaduta. Accedi di nuovo.'); return; }
+  const t = s === 'saving' ? 'Salvataggio' : s === 'saved' ? 'Salvato' : 'Non salvato'; status(t, s === 'error'); if (isLive()) { note.textContent = t; note.classList.toggle('bad2', s === 'error'); } if (s === 'error') say(msg);
 });
 
 /* ---------- vault ---------- */
-const vault = $('#vault'), app = $('#app'), lock = $('#lock'), lg = lock.getContext('2d'), KEY = 'shyne.admin';
+const vault = $('#vault'), app = $('#app'), lock = $('#lock'), lg = lock.getContext('2d');
 let mode = 'idle', since = 0, S = 3, ps = [], vr = 0;
 function door(c, side) {
   const W = Math.ceil(innerWidth / 2 / S) + 1, H = Math.ceil(innerHeight / S), g = c.getContext('2d'), P = (x, y, w, h, k) => { g.fillStyle = k; g.fillRect(side ? x : W - x - w, y, w, h); }; c.width = W; c.height = H; c.style.width = W * S + 'px'; c.style.height = H * S + 'px';
@@ -279,15 +252,18 @@ let vw = 0; function size() { S = innerWidth < 600 ? 2 : 3; vw = innerWidth; loc
 addEventListener('resize', () => { if (!vault.hidden && (innerWidth !== vw || innerHeight > $('.door').offsetHeight)) size(); });
 function closed(focus) { vault.hidden = false; app.inert = true; mode = 'idle'; ps = []; size(); if (!still && !vr) vr = requestAnimationFrame(spin); if (focus) $('#login [name=u]').focus(); }
 function reveal() { vault.hidden = true; vault.classList.remove('open', 'lit'); cancelAnimationFrame(vr); vr = 0; mode = 'idle'; }
-function enter() { cfg = load(); ans = loadAnswers(); app.inert = false; if (!R()) cur = cfg.roles[0]?.id; side(); main(); }
-// Demo gate only: these credentials ship with the page, so this protects nothing. A real panel needs a server that checks them.
-$('#login').onsubmit = e => {
-  e.preventDefault(); const f = e.target, er = $('#err'); if (mode === 'open') return;
-  if (f.u.value.trim() !== 'admin' || f.p.value !== 'admin') { mode = 'bad'; since = now(); er.textContent = 'Utente o password non corretti.'; f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); f.p.focus(); f.p.select(); if (still) { drawLock(since + .02); setTimeout(() => { mode = 'idle'; drawLock(now()); }, 900); } return; }
-  er.textContent = ''; try { sessionStorage.setItem(KEY, '1'); } catch { /* asks again after a reload */ } f.reset(); peek(false); enter(); document.activeElement?.blur(); if (still) return reveal();
-  mode = 'open'; since = now(); vault.classList.add('lit'); setTimeout(() => vault.classList.add('open'), 620); setTimeout(() => { reveal(); $('.pick')?.focus({ preventScroll: true }); }, 2150);
+function enter() { cfg = load(); inbox.load(); inside = true; app.inert = false; if (!R()) cur = cfg.roles[0]?.id; place = ''; route(); }
+function refuse(msg) { const f = $('#login'); mode = 'bad'; since = now(); $('#err').textContent = msg; f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); if (still) { drawLock(since + .02); setTimeout(() => { mode = 'idle'; drawLock(now()); }, 900); } }
+// On the local demo the credentials ship with the page and protect nothing. On a live site the server checks them.
+$('#login').onsubmit = async e => {
+  e.preventDefault(); const f = e.target, go = $('.btn', f); if (mode === 'open' || go.disabled) return; $('#err').textContent = ''; go.disabled = true; go.textContent = 'Controllo';
+  let bad = ''; try { const r = await login(f.u.value, f.p.value); if (r.ok) await ready('admin'); else bad = r.msg; } catch (e) { bad = e.message; }
+  go.disabled = false; go.textContent = 'Apri il pannello'; if (bad) { refuse(bad); f.p.focus(); f.p.select(); return; }
+  f.reset(); peek(false); enter(); document.activeElement?.blur(); if (still) return reveal();
+  mode = 'open'; since = now(); vault.classList.add('lit'); setTimeout(() => vault.classList.add('open'), 620); setTimeout(() => { reveal(); $('.places a[aria-current]')?.focus({ preventScroll: true }); }, 2150);
 };
 const eye = $('#eye'), peek = v => { eye.setAttribute('aria-pressed', String(v)); eye.setAttribute('aria-label', v ? 'Nascondi password' : 'Mostra password'); $('#login [name=p]').type = v ? 'text' : 'password'; }; eye.append(glyph('eye')); eye.onclick = () => peek(eye.getAttribute('aria-pressed') !== 'true');
-$('#out').append(glyph('out')); $('#out').onclick = () => { flush(); try { sessionStorage.removeItem(KEY); } catch { /* nothing stored */ } if (still) return closed(true); vault.classList.add('open'); closed(false); void vault.offsetWidth; vault.classList.remove('open'); setTimeout(() => $('#login [name=u]').focus(), 1100); };
-let ok = false; try { ok = sessionStorage.getItem(KEY) === '1'; } catch { /* storage blocked */ }
-if (ok) { vault.hidden = true; enter(); } else document.fonts.ready.then(() => closed(true));
+function shutDoors(msg = '') { inside = false; document.title = 'Pannello staff, ShyneMC'; $('#err').textContent = msg; if (still) return closed(true); vault.classList.add('open'); closed(false); void vault.offsetWidth; vault.classList.remove('open'); setTimeout(() => $('#login [name=u]').focus(), 1100); }
+$('#out').append(glyph('out')); $('#out').onclick = () => { flush(); shutDoors(); logout(); };
+const first = () => document.fonts.ready.then(() => closed(true));
+if (hasSession()) { vault.hidden = true; ready('admin').then(enter, e => { $('#err').textContent = hasSession() ? e.message : 'Sessione scaduta. Accedi di nuovo.'; first(); }); } else first();

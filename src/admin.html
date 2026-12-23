@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pannello staff, ShyneMC</title><meta name="robots" content="noindex"><meta name="theme-color" content="#170a3c">
+<title>Pannello staff, ShyneMC</title><meta name="robots" content="noindex"><meta name="theme-color" content="#170a3c"><link rel="icon" type="image/svg+xml" href="/*ICON*/"><link rel="apple-touch-icon" href="../icon.png">
 <style>/*CSS*/</style></head><body>
 <div id="app" inert>
  <aside class="side"><div class="brand"><a href="../">ShyneMC</a><button class="ib" id="out" title="Esci" aria-label="Esci"></button></div>
-  <nav id="groups" aria-label="Moduli"></nav><p class="quiet">Demo: i dati restano in questo browser.</p></aside>
- <main id="main"></main>
+  <nav class="places" aria-label="Sezioni"><a href="#centrale" id="go-inbox">Centrale<em id="unread" hidden></em></a><a href="#moduli">Moduli</a></nav>
+  <div id="groups"></div><p class="quiet" id="note" role="status">Demo: i dati restano in questo browser.</p></aside>
+ <main id="main" hidden></main>
+ <section id="inbox" aria-label="Centrale" hidden></section>
  <aside class="pv" aria-label="Anteprima del questionario"><h2>Anteprima</h2><div id="pv"></div></aside>
 </div>
 <div id="vault"><canvas class="door l" aria-hidden="true"></canvas><canvas class="door r" aria-hidden="true"></canvas>

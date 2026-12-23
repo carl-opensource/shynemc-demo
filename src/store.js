@@ -40,7 +40,7 @@ const accept = () => q('multi', { title: 'Regolamento', options: ['Ho letto e ac
 const proof = () => q('short', { title: 'Link alle prove', help: 'Uno screenshot su Imgur o un video.', check: 'url' });
 // Config: { open: master switch for applications, tickets: master switch for tickets, notice: shown while applications are closed, reqs: [text] requirements listed on the board, roles }
 const defaults = () => ({
-  open: true, tickets: true,
+  open: true, tickets: true, staff: [], quick: QUICK.map(x => ({ ...x })),
   reqs: ['Avere almeno 12 anni', 'Aver letto e accettato il regolamento', 'Imparzialità e calma', 'Prove prima delle sanzioni', 'Zero abusi di permessi', 'Presenza nei ticket'], notice: 'Le candidature sono chiuse. Passa dal Discord per sapere quando riaprono.',
   roles: [
     role({ id: 'helper', name: 'Helper', icon: 'helper', on: true, desc: 'Sei il primo aiuto per chi entra: rispondi, spieghi e accompagni.', intro: 'Non serve esperienza. Servono pazienza e presenza.', questions: [...who(), accept(),
@@ -76,24 +76,106 @@ const defaults = () => ({
   ],
 });
 
+// Quick replies offered in the inbox; {nome} becomes the sender's name.
+export const QUICK = [
+  { title: 'Preso in carico', text: 'Ciao {nome}, abbiamo ricevuto la tua richiesta e ce ne stiamo occupando.' },
+  { title: 'Servono prove', text: 'Ciao {nome}, per procedere ci serve uno screenshot o un video. Puoi incollare qui il link?' },
+  { title: 'Risolto', text: 'Ciao {nome}, il problema è risolto. Se succede ancora, scrivici qui.' },
+  { title: 'Colloquio', text: 'Ciao {nome}, la tua candidatura ci piace. Passa dal Discord per fissare un colloquio con lo staff.' },
+];
+export const PRIORITIES = { low: 'Bassa', mid: 'Normale', high: 'Alta', top: 'Urgente' };
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 // Returns false when the browser refuses to save (private mode, quota): the caller must tell the user.
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 
 // Default questions get stable ids, so drafts and answers still match them after a reload.
 const fresh = () => { const c = defaults(); c.roles.forEach(r => r.questions.forEach((v, i) => { v.id = r.id + '-' + i; })); return c; };
-export const loadConfig = () => { const c = read(CFG, null); return c && Array.isArray(c.roles) ? c : fresh(); };
-export const saveConfig = c => write(CFG, c);
-export const resetConfig = () => { const c = fresh(); write(CFG, c); return c; };
-// Answer: { id, role, roleName, at: ms, kind, num: progressive number, state: key of STATES, star: bool, note: '' (private), reply: '' (the sender reads it on the site), sample?: true, items: [{ id, type, title, value }] }
+// Two modes. Local: everything stays in this browser. Live: the build sets __API__ and data comes from server/worker.js.
+// Reads are always synchronous, from memory; onChange tells when newer data arrived.
+const API = typeof __API__ === 'string' ? __API__ : '', SES = 'shyne.session', TOKENS = 'shyne.tickets', CACHE = 'shyne.cache.config';
+export const isLive = () => !!API;
+let cfg = null, ans = [], admin = false, rev = '', busy = 0, chain = Promise.resolve(), cfgTimer = 0, seen = ''; const changed = [], syncers = [], doomed = new Map();
+const emit = what => changed.forEach(f => f(what)), sync = (s, msg) => syncers.forEach(f => f(s, msg));
+export const onSync = fn => { syncers.push(fn); };
+const ses = () => { try { return sessionStorage.getItem(SES) || ''; } catch { return ''; } };
+const setSes = v => { try { v ? sessionStorage.setItem(SES, v) : sessionStorage.removeItem(SES); } catch { /* the login then lasts until a reload */ } };
+export const hasSession = () => !!ses();
+async function call(method, path, body, keepalive = false) {
+  let r; try { r = await fetch(API + path, { method, keepalive, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(ses() && path.startsWith('/admin') ? { authorization: 'Bearer ' + ses() } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: keepalive ? undefined : AbortSignal.timeout(15000) }); }
+  catch { throw new Error('Connessione assente. Controlla la rete e riprova.'); }
+  const d = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(d.error || 'Errore del server. Riprova tra poco.'), { status: r.status }); return d;
+}
+export async function login(user, pass) {
+  if (!API) { const ok = user.trim().toLowerCase() === 'admin' && pass === 'admin'; if (ok) setSes('local'); return { ok, msg: ok ? '' : 'Utente o password non corretti.' }; }
+  try { setSes((await call('POST', '/login', { user, password: pass })).token); return { ok: true, msg: '' }; } catch (e) { return { ok: false, msg: e.message }; }
+}
+export async function logout() { clearTimeout(cfgTimer); if (API && ses()) { flush(); await chain; await call('POST', '/admin/logout').catch(() => {}); } setSes(''); admin = false; cfg = null; ans = []; rev = seen = ''; }
+
+const tokens = () => read(TOKENS, []);
+async function pull() {
+  if (busy || cfgTimer || document.hidden) return;
+  if (admin) {
+    const d = await call('GET', '/admin/state?rev=' + rev); if (d.same || busy || cfgTimer) return; rev = d.rev; const c = JSON.stringify(d.config), first = !seen, news = c !== seen; cfg = d.config; seen = c; ans = d.answers.filter(a => !doomed.has(a.id)).map(upgrade);
+    if (!first) { emit('answers'); if (news) emit('config'); } return;
+  }
+  const [c, mine] = await Promise.all([call('GET', '/config'), tokens().length ? call('POST', '/mine', { list: tokens() }) : []]), a = JSON.stringify(c), b = JSON.stringify(mine);
+  if (a !== JSON.stringify(cfg)) { cfg = c; write(CACHE, c); emit('config'); } if (b !== JSON.stringify(ans)) { ans = mine; emit('answers'); }
+}
+const lost = e => { if (admin && e.status === 401) { setSes(''); admin = false; sync('error', 'session'); } else sync('error', e.message); };
+// Resolves when the first data is here. 'admin' rejects when the server cannot be reached.
+let beat = 0;
+export async function ready(who) {
+  if (!API) return; admin = who === 'admin'; if (!admin) cfg = read(CACHE, null);
+  const tick = () => pull().catch(e => { if (admin) lost(e); }); clearInterval(beat); beat = setInterval(tick, admin ? 10000 : 30000);
+  if (!ready.on) { ready.on = true; document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); }); addEventListener('pagehide', flush); }
+  if (admin) { rev = seen = ''; try { await pull(); } catch (e) { clearInterval(beat); lost(e); throw e; } } else await tick();
+}
+// Staff changes go out one at a time, in order; on failure the server copy wins again.
+function push(method, path, body, done) {
+  busy++; sync('saving'); chain = chain.then(() => call(method, path, body)).then(d => { done?.(d); busy--; if (!busy && !cfgTimer) sync('saved'); }, e => { busy--; rev = ''; lost(e); if (!busy && admin) pull().catch(() => {}); });
+}
+const putConfig = () => { clearTimeout(cfgTimer); cfgTimer = 0; seen = JSON.stringify(cfg); push('PUT', '/admin/config', cfg); };
+const reap = id => { clearTimeout(doomed.get(id)); push('DELETE', '/admin/answers/' + id, null, () => doomed.delete(id)); };
+// Leaving the page: send at once whatever is still waiting.
+function flush() { if (!admin) return; if (cfgTimer) { clearTimeout(cfgTimer); cfgTimer = 0; call('PUT', '/admin/config', cfg, true).catch(() => {}); } for (const [id, t] of doomed) { clearTimeout(t); call('DELETE', '/admin/answers/' + id, null, true).catch(() => {}); } doomed.clear(); }
+const FIELDS = ['state', 'priority', 'owner', 'note', 'star', 'unread', 'news'];
+function patch(was, a) { const set = {}; for (const k of FIELDS) if (was[k] !== a[k]) set[k] = a[k]; const add = a.msgs.slice(was.msgs.length).map(({ from, name, text }) => ({ from, name, text })); if (Object.keys(set).length || add.length) push('PATCH', '/admin/answers/' + a.id, { set, add }, d => { if (busy === 1) ans = ans.map(x => x.id === d.id ? upgrade(d) : x); }); }
+
+export const loadConfig = () => { const c = API ? cfg && structuredClone(cfg) : read(CFG, null); return c && Array.isArray(c.roles) ? c : fresh(); };
+export const saveConfig = c => { if (!API) return write(CFG, c); cfg = structuredClone(c); sync('saving'); clearTimeout(cfgTimer); cfgTimer = setTimeout(putConfig, 600); return true; };
+export const resetConfig = () => { const c = fresh(); saveConfig(c); return c; };
+export const defaultConfig = fresh;
+// Answer: { id, kind, role, roleName, at: ms, num: progressive number, state: key of STATES, star, note (private), sample?: true, items: [{ id, type, title, value }],
+//   priority: key of PRIORITIES, owner: staff name or '', unread: news for the staff, news: news for the sender,
+//   msgs: [{ from: 'staff' | 'user' | 'log', name, text, at }] conversation both sides see, except 'log' (staff only) }
 // value: string, or string[] for multi. items snapshot the questions, so later edits never break old answers.
-export const loadAnswers = () => read(ANS, []);
-export const saveAnswers = a => write(ANS, a);
-// Returns the stored answer, or null when the browser refuses to save it.
-export const addAnswer = a => { const all = loadAnswers(), x = { id: uid(), at: Date.now(), kind: 'job', num: 1 + Math.max(0, ...all.map(v => v.num || 0)), state: 'new', star: false, note: '', reply: '', ...a }; return write(ANS, [x, ...all]) ? x : null; };
+const upgrade = a => ({ priority: 'mid', owner: '', unread: a.state === 'new', news: false, note: '', star: false, ...a, msgs: a.msgs || (a.reply ? [{ from: 'staff', name: 'Staff', text: a.reply, at: a.at }] : []) });
+export const loadAnswers = () => { const l = API ? structuredClone(ans) : read(ANS, []); return Array.isArray(l) ? l.map(upgrade) : []; };
+// Always edits the latest copy, so two open tabs do not overwrite each other. fn mutates the answer. Returns it, or null if missing or not saved.
+export const updateAnswer = (id, fn) => {
+  const all = loadAnswers(), a = all.find(x => x.id === id); if (!a) return null; const was = structuredClone(a); fn(a); if (!API) return write(ANS, all) ? a : null;
+  ans = all; if (admin) patch(was, a); else if (was.news && !a.news) { const t = tokens().find(x => x.id === id); if (t) call('POST', `/answers/${id}/seen`, { token: t.token }).catch(() => {}); } return a;
+};
+// Staff: returns the answer at once. Sender on a live site: returns a promise that rejects with a readable message.
+export function sendMessage(id, from, name, text) {
+  if (API && !admin) { const t = tokens().find(x => x.id === id); return call('POST', `/answers/${id}/messages`, { token: t?.token || '', text }).then(d => { ans = ans.map(a => a.id === id ? d : a); return d; }); }
+  return updateAnswer(id, a => { a.msgs.push({ from, name, text: text.trim().slice(0, 2000), at: Date.now() }); if (from === 'staff') a.news = true; if (from === 'user') { a.unread = true; if (a.state === 'ok' && a.kind === 'ticket') a.state = 'wait'; } });
+}
+// Used to delete and restore. Live deletions wait 8 seconds, so that an undo can still stop them.
+export const saveAnswers = list => {
+  if (!API) return write(ANS, list); const had = new Map(ans.map(a => [a.id, a])), ids = new Set(list.map(a => a.id));
+  for (const id of had.keys()) if (!ids.has(id) && !doomed.has(id)) doomed.set(id, setTimeout(reap, 8000, id));
+  for (const a of list) { if (doomed.has(a.id)) { clearTimeout(doomed.get(a.id)); doomed.delete(a.id); } else if (had.has(a.id)) patch(had.get(a.id), upgrade(a)); }
+  ans = structuredClone(list); return true;
+};
+// Local: returns the stored answer, or null when the browser refuses to save it. Live: a promise that rejects with a readable message.
+export function addAnswer(a) {
+  if (API) return call('POST', '/answers', { role: a.role, items: a.items.map(({ id, value }) => ({ id, value })) }).then(({ token, ...d }) => { write(TOKENS, [{ id: d.id, token }, ...tokens()].slice(0, 30)); ans = [d, ...ans]; return d; });
+  const all = loadAnswers(), x = { id: uid(), at: Date.now(), kind: 'job', num: 1 + Math.max(0, ...all.map(v => v.num || 0)), state: 'new', star: false, note: '', priority: 'mid', owner: '', unread: true, news: false, msgs: [], ...a }; return write(ANS, [x, ...all]) ? x : null;
+}
 export const code = a => (a.kind === 'ticket' ? 'T-' : 'C-') + String(a.num).padStart(4, '0');
 export const loadDraft = id => read(DRAFT + id, {});
 export const saveDraft = (id, v) => write(DRAFT + id, v);
 export const clearDraft = id => { try { localStorage.removeItem(DRAFT + id); } catch { /* nothing stored */ } };
-// Calls fn when another tab (or the admin panel) changes the data.
-export const onChange = fn => addEventListener('storage', e => { if (e.key === CFG || e.key === ANS || e.key === null) fn(e.key === ANS ? 'answers' : 'config'); });
+// Calls fn('answers' | 'config') when another tab, the panel or the server changed the data.
+export const onChange = fn => { changed.push(fn); if (!API) addEventListener('storage', e => { if (e.key === CFG || e.key === ANS || e.key === null) fn(e.key === ANS ? 'answers' : 'config'); }); };

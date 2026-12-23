@@ -18,12 +18,12 @@
 .sheet textarea{resize:vertical;min-height:132px;display:block}.sheet input:hover,.sheet textarea:hover{background:#fff}
 .sheet :is(input,textarea,select,button):focus-visible{outline:4px solid var(--vio);outline-offset:2px}
 .sheet ::placeholder{color:#8a7178;opacity:1}
-.sel{position:relative;max-width:26rem}.sel.open,.dat.open{z-index:4}
+.sel{position:relative;max-width:26rem}.sel.dropped,.dat.dropped{z-index:4}
 .dd{display:block;width:100%;margin-top:14px;padding:12px 52px 12px 14px;min-height:50px;border:0;text-align:left;cursor:pointer;font:inherit;color:var(--ink2);background:#fffaf0;box-shadow:inset 0 0 0 2px #a98455,inset 0 4px 0 2px #ead9b8}.dd:hover{background:#fff}.dd.empty{color:#7a6068}.dd span{display:block;overflow-wrap:anywhere}
-.dd::after{content:"";position:absolute;right:16px;bottom:19px;width:20px;height:12px;pointer-events:none;background:linear-gradient(var(--vio),var(--vio)) 0 0/20px 4px,linear-gradient(var(--vio),var(--vio)) 4px 4px/12px 4px,linear-gradient(var(--vio),var(--vio)) 8px 8px/4px 4px;background-repeat:no-repeat}.open .dd::after{transform:scaleY(-1)}
+.dd::after{content:"";position:absolute;right:16px;bottom:19px;width:20px;height:12px;pointer-events:none;background:linear-gradient(var(--vio),var(--vio)) 0 0/20px 4px,linear-gradient(var(--vio),var(--vio)) 4px 4px/12px 4px,linear-gradient(var(--vio),var(--vio)) 8px 8px/4px 4px;background-repeat:no-repeat}.dropped .dd::after{transform:scaleY(-1)}
 .ddl,.cal{position:absolute;z-index:4;left:0;top:calc(100% + 6px);padding:8px;color:var(--ink2);background:#fbf0d6;box-shadow:inset 0 0 0 4px #a0713f,inset 0 0 0 6px #e3cc9f,0 0 0 4px #3a2320,8px 10px 0 4px rgba(58,35,32,.35);animation:drop .12s ease-out}.ddl.up,.cal.up{top:auto;bottom:calc(100% + 6px)}
 @keyframes drop{from{transform:translateY(-8px)}}
-.ddl{right:0;margin:0;list-style:none;max-height:304px;overflow-y:auto;scrollbar-color:#a0713f #ead9b8;scrollbar-width:thin}
+.ddl{min-width:max(100%,232px);max-width:calc(100vw - 32px);margin:0;list-style:none;max-height:312px;overflow-y:auto;scrollbar-color:#a0713f #ead9b8;scrollbar-width:thin}
 .ddl li{position:relative;display:flex;align-items:center;min-height:46px;padding:9px 14px 9px 40px;cursor:pointer;line-height:1.35;overflow-wrap:anywhere}.ddl li+li{border-top:2px solid #ead7b0}
 .ddl .at{color:#fff;background:#6f2bd9;box-shadow:inset 0 3px 0 #a573f5,inset 0 -3px 0 #4a179c;border-top-color:transparent}.ddl [aria-selected=true]{font-weight:600}
 .ddl [aria-selected=true]::before{content:"";position:absolute;left:14px;top:calc(50% - 7px);width:14px;height:14px;background:#8b3dff;clip-path:polygon(5px 0,9px 0,9px 3px,12px 3px,12px 5px,14px 5px,14px 9px,12px 9px,12px 11px,9px 11px,9px 14px,5px 14px,5px 11px,2px 11px,2px 9px,0 9px,0 5px,2px 5px,2px 3px,5px 3px)}.ddl .at[aria-selected=true]::before{background:#ffc52e}
@@ -43,6 +43,8 @@
 .scale span{display:grid;place-items:center;height:52px;font:400 1.75rem/1 "Jersey 10",sans-serif;background:#e3cfa6;box-shadow:inset 0 3px 0 #fff4d9,inset 0 -4px 0 #b99560}.scale label:hover span{background:#ecdcba}.scale .lit span{color:#fff;background:#6f2bd9;box-shadow:inset 0 3px 0 #a573f5,inset 0 -4px 0 #4a179c}.scale label:has(:focus-visible){outline:4px solid var(--vio);outline-offset:2px}
 .ends{display:flex;justify-content:space-between;gap:24px;margin-top:8px;font-size:.9375rem;color:var(--soft)}.ends span:last-child{text-align:right}
 .err{margin-top:12px;padding:10px 14px;font-weight:500;color:#8c1020;background:#ffe1d6;box-shadow:inset 4px 0 0 #c92a3b}
+.good{margin-top:10px;font-weight:600;color:#2a6b10}.good::before{content:"";display:inline-block;width:14px;height:14px;margin-right:9px;vertical-align:-1px;background:#3f9a18;clip-path:polygon(0 50%,20% 50%,20% 65%,35% 65%,35% 50%,50% 50%,50% 35%,65% 35%,65% 20%,100% 20%,100% 40%,80% 40%,80% 55%,65% 55%,65% 70%,50% 70%,50% 90%,20% 90%,20% 75%,0 75%)}
+.sheet footer .btn:disabled{opacity:.6;cursor:progress}
 .bad input:not([type=radio],[type=checkbox]),.bad textarea,.bad .dd{box-shadow:inset 0 0 0 3px #c92a3b}
 .sheet footer{margin:32px 0 0;max-width:none;color:inherit}.sheet footer .btn{font-size:1.875rem;min-height:60px;padding-inline:32px}
 @container (max-width:560px){.sheet header{gap:14px;align-items:flex-start}.sheet header canvas{width:56px;height:56px}.sheet h2{font-size:2.5rem}.reqs ul{grid-template-columns:1fr}.scale{gap:4px}}
